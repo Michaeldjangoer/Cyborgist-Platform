@@ -1,18 +1,33 @@
 {% extends "base.html" %}
 
 {% block title %}{{ brand.name }} — A Cyborgist sub-brand{% endblock %}
-{% block meta_description %}{{ brand.name }} is a Cyborgist sub-brand. This is a placeholder page.{% endblock %}
+{% block meta_description %}{{ brand.name }} is a Cyborgist sub-brand. More details coming soon.{% endblock %}
 
 {% block content %}
-<section class="page-hero">
+<section class="page-hero subbrand-hero">
   <div class="container narrow">
-    <p class="eyebrow">Sub-brand &middot; Placeholder</p>
-    <h1 class="page-title">{{ brand.name }}</h1>
-    <p class="page-lead">{{ brand.name }} is a Cyborgist sub-brand. Its dedicated page is planned for a future phase.</p>
-    <div class="hero-actions">
-      <a class="button button-primary" href="{% url 'core:home' %}">Back to Cyborgist</a>
-      <a class="button button-secondary" href="{% url 'core:about' %}">About &amp; Rules</a>
+    <p class="eyebrow">Sub-brand</p>
+    <div class="subbrand-heading">
+      <h1 class="page-title">{{ brand.name }}</h1>
+      <span class="subbrand-badge">Coming soon</span>
     </div>
+    <p class="page-lead">A Cyborgist sub-brand. More details coming soon.</p>
+  </div>
+</section>
+
+<section class="section section-tight">
+  <div class="container narrow">
+    <div class="subbrand-intro">
+      <p>{{ brand.name }} is a Cyborgist sub-brand. More details about it will be shared here when they are ready. Until then, this page is a simple introduction.</p>
+    </div>
+
+    <footer class="subbrand-backing">
+      <div>
+        <p class="eyebrow">Backed by Cyborgist</p>
+        <p class="subbrand-backing-text">{{ brand.name }} is a sub-brand of Cyborgist.</p>
+      </div>
+      <a class="button button-secondary" href="{% url 'core:home' %}">Back to Cyborgist</a>
+    </footer>
   </div>
 </section>
 {% endblock %}
