@@ -2,7 +2,7 @@
 
 Cyborgist is an educational social platform focused on six topics: **Art, Science, Technology, Sports, Philosophy, and Personal Development**. Adult content, pornography, and any sexual or nude imagery are not allowed.
 
-This repository holds the modular Django foundation for the project (Phases C0 and C1). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
+This repository holds the modular Django foundation for the project (Phases C0, C1, and C2). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
 
 ## Status
 
@@ -10,7 +10,7 @@ This repository holds the modular Django foundation for the project (Phases C0 a
 |-------|-------|--------|
 | C0 | Project foundation, landing page, Render-ready settings | Done |
 | C1 | Auth & basic profile | Done — sign-up, login/logout, own and public profiles, profile editing |
-| C2 | Core feed | Planned — placeholder page only |
+| C2 | Core feed | Done — posts, optional images, pagination, likes, and content guardrails |
 | C3 | Courses (MVP) | Planned — placeholder page only |
 | C4 | Sub-brands | Placeholder pages for Carender and Caromputer are in place |
 | C5 | Polish + deploy | Planned |
@@ -21,6 +21,7 @@ This repository holds the modular Django foundation for the project (Phases C0 a
 - SQLite for local development (simple, zero-config)
 - WhiteNoise for static files in production
 - Gunicorn as the production WSGI server on Render
+- Pillow for optional post image uploads (`ImageField`)
 - Plain HTML templates and one hand-written CSS file — no frontend framework, no CDN
 
 ## Project structure
@@ -30,7 +31,7 @@ This repository holds the modular Django foundation for the project (Phases C0 a
 ├── cyborgist/          # Project settings, root URLs, WSGI/ASGI entry points
 ├── core/               # Landing page, about/rules page, sub-brand placeholders
 ├── accounts/           # Custom user/profile models, auth forms & views, profile pages
-├── feed/               # Placeholder app for the feed module (C2)
+├── feed/               # Core feed: Post/Like models, views, forms, templates, guardrails
 ├── courses/            # Placeholder app for the courses module (C3)
 ├── templates/          # Base template shared by all apps
 ├── static/css/         # Main stylesheet
@@ -83,7 +84,11 @@ python manage.py createsuperuser
 | `/about/` | About Cyborgist and the community content rules |
 | `/carender/` | Carender sub-brand placeholder |
 | `/caromputer/` | Caromputer sub-brand placeholder |
-| `/feed/` | Feed placeholder (Phase C2) |
+| `/feed/` | Public feed of the latest posts (20 per page) |
+| `/feed/new/` | Create a post (login required) |
+| `/feed/<int:pk>/` | Post detail |
+| `/feed/<int:pk>/delete/` | Delete a post (POST only, author only) |
+| `/feed/<int:pk>/like/` | Like/unlike toggle (POST only, login required) |
 | `/courses/` | Courses placeholder (Phase C3) |
 | `/accounts/signup/` | Create an account |
 | `/accounts/login/` | Login with email or username |
@@ -118,6 +123,31 @@ Settings: `LOGIN_URL = "/accounts/login/"`, `LOGIN_REDIRECT_URL = "/accounts/pro
 
 Profile data lives on `accounts.Profile` (`display_name`, `bio` up to 500 characters, timestamps); a profile is created automatically for every new user. The base navigation switches between "Sign up / Login" and "Profile / Logout" depending on whether the visitor is signed in. Logout is a POST form because Django 5's `LogoutView` rejects GET requests.
 
+## Feed (Phase C2)
+
+The `feed` app provides a minimal public feed for short text posts and optional images.
+
+| URL | Name | Notes |
+|-----|------|-------|
+| `/feed/` | `feed:list` | Public list of the latest posts, 20 per page, newest first. Each card shows the author link, category badge, body, optional image, date, like count, and a like/unlike button. |
+| `/feed/new/` | `feed:create` | Login required. Fields: body (max 1000 characters), category, optional image. Redirects to the new post's detail page with a "Post created." message. |
+| `/feed/<int:pk>/` | `feed:detail` | Public single-post view. Authors see a delete button for their own posts. |
+| `/feed/<int:pk>/delete/` | `feed:delete` | POST only, login required, author only. Non-authors receive `403`; GET requests receive `405`. Redirects to `/feed/` with a "Post deleted." message. |
+| `/feed/<int:pk>/like/` | `feed:like_toggle` | POST only, login required. Toggles the member's like and redirects back to a safe `next`/`Referer` URL, falling back to `/feed/`. GET never toggles a like. |
+
+### Posts, likes, and guardrails
+
+- `Post` belongs to `accounts.User` (`related_name="posts"`), defaults to the `general` category, orders newest first, and uses `ImageField(upload_to="posts/%Y/%m/")` for optional images.
+- Allowed categories live in `feed/constants.py` as `POST_CATEGORIES`: Art, Science, Technology, Sports, Philosophy, Personal Development, and General. The same choices are enforced by the model field, and the create form rejects any other value.
+- `Like` is unique per user and post via the database constraint `unique_like_per_user_post`. Feed and detail views annotate like counts (`Count("likes")`) and `select_related("author")` to avoid N+1 queries; like state for the signed-in viewer is fetched in one extra query per page.
+- `feed/constants.py` also holds a small tuple of banned adult/sexual/nude terms and a helper. `PostForm.clean_body()` rejects matching text (case-insensitive, whole words/phrases) with "This content is not allowed on Cyborgist." This is a lightweight soft guardrail, not full moderation.
+- The create page repeats the rule: no adult/sexual/nude content, and lists the six allowed topics. Images are not scanned automatically; the form tells members that forbidden imagery will be removed.
+- The old `feed:placeholder` URL name is kept as an alias for `/feed/` so links shipped with earlier-phase core and courses pages keep working without editing those apps.
+
+### Media files
+
+`MEDIA_URL = "/media/"` and `MEDIA_ROOT = BASE_DIR / "media"`; in local development (`DEBUG=True`) Django serves uploaded files from `/media/`, and `media/` is git-ignored. On Render the web disk is ephemeral: uploaded images will **not** persist across redeploys or restarts. That is expected for this demo; durable cloud storage (for example S3) is planned for Phase C5.
+
 ## Configuration
 
 Settings are read from environment variables. See [.env.example](.env.example) for a template. The project does not load `.env` files itself; export the variables in your shell or set them in the hosting dashboard.
@@ -141,7 +171,7 @@ When `DJANGO_DEBUG=False`, the app refuses to start with the insecure developmen
 python manage.py test
 ```
 
-Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, both sub-brand placeholders, the feed and courses placeholders, the user/profile models, and the Phase C1 auth flows: sign-up (including duplicate email/username and password rules), login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, and the navigation states.
+Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, both sub-brand placeholders, the courses placeholder, the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), and the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, author-only POST deletion, like toggling, unique likes across users, redirect safety, and navigation smoke tests. The suite has 112 tests; run it with the command above.
 
 ## Deploying to Render
 
@@ -152,7 +182,7 @@ The repository includes a Render Blueprint (`render.yaml`) and `build.sh`:
 3. The build runs `pip install -r requirements.txt`, `collectstatic`, and `migrate`; the service starts with `gunicorn cyborgist.wsgi:application`.
 4. `RENDER_EXTERNAL_HOSTNAME` is detected automatically for `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS`.
 
-SQLite is fine for the first demo, but Render's free instances have ephemeral disk, so the database resets on redeploy. Moving to a managed Postgres database is a deployment-phase task and does not require changes to application code.
+SQLite is fine for the first demo, but Render's free instances have ephemeral disk, so the database resets on redeploy. Uploaded post images under `media/` have the same limitation and disappear on redeploy. Moving to a managed Postgres database and persistent/cloud media storage is a deployment-phase task (Phase C5) and does not require changes to application code.
 
 ## Content rules
 
