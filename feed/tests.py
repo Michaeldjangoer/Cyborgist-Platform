@@ -1,12 +1,748 @@
-from django.test import SimpleTestCase
+import os
+import shutil
+import tempfile
+from datetime import timedelta
+from io import BytesIO
+
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import IntegrityError, connection, transaction
+from django.db.models import Count
+from django.test import SimpleTestCase, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
+from PIL import Image
+
+from .constants import (
+    FORBIDDEN_CONTENT_ERROR,
+    POST_CATEGORIES,
+    contains_forbidden_content,
+)
+from .models import Like, Post
+
+User = get_user_model()
 
 
-class FeedPlaceholderTests(SimpleTestCase):
-    def test_feed_placeholder_page_renders(self):
+def make_user(username, **extra):
+    """Create a user with an unusable password (tests use force_login)."""
+    data = {"username": username, "email": f"{username}@example.com"}
+    data.update(extra)
+    return User.objects.create_user(**data)
+
+
+def make_post(author, **extra):
+    data = {"author": author, "body": "A short post about science."}
+    data.update(extra)
+    return Post.objects.create(**data)
+
+
+def make_png(name="tiny.png"):
+    buffer = BytesIO()
+    Image.new("RGB", (4, 4), (15, 107, 92)).save(buffer, format="PNG")
+    return SimpleUploadedFile(name, buffer.getvalue(), content_type="image/png")
+
+
+class FeedConstantsTests(SimpleTestCase):
+    def test_categories_are_exactly_the_allowed_topics_plus_general(self):
+        self.assertEqual(
+            POST_CATEGORIES,
+            [
+                ("art", "Art"),
+                ("science", "Science"),
+                ("technology", "Technology"),
+                ("sports", "Sports"),
+                ("philosophy", "Philosophy"),
+                ("personal_development", "Personal Development"),
+                ("general", "General"),
+            ],
+        )
+
+    def test_forbidden_content_detection_flags_adult_terms(self):
+        for sample in (
+            "Check out this porn link",
+            "PORN",
+            "A nude photo",
+            "This is about nudity",
+            "adult   content inside",
+            "Join my OnlyFans",
+            "Some sexually explicit text",
+        ):
+            with self.subTest(sample=sample):
+                self.assertTrue(contains_forbidden_content(sample))
+
+    def test_forbidden_content_detection_allows_ordinary_text(self):
+        for sample in (
+            "A lesson on art, science, and philosophy.",
+            "The history of Sussex.",
+            "An essay about technology and society.",
+            "",
+        ):
+            with self.subTest(sample=sample):
+                self.assertFalse(contains_forbidden_content(sample))
+
+
+class PostModelTests(TestCase):
+    def setUp(self):
+        self.user = make_user("ada")
+        self.other = make_user("grace")
+
+    def test_default_category_is_general(self):
+        post = make_post(self.user)
+
+        self.assertEqual(post.category, "general")
+        self.assertEqual(post.get_category_display(), "General")
+
+    def test_str_contains_body_preview_and_author(self):
+        body = "x" * 45 + " trailing words"
+        post = make_post(self.user, body=body)
+
+        self.assertIn(body[:40], str(post))
+        self.assertIn("ada", str(post))
+
+    def test_default_ordering_is_newest_first(self):
+        first = make_post(self.user, body="Older post")
+        second = make_post(self.user, body="Newer post")
+        now = timezone.now()
+        Post.objects.filter(pk=first.pk).update(created_at=now - timedelta(minutes=5))
+        Post.objects.filter(pk=second.pk).update(created_at=now)
+
+        self.assertEqual(list(Post.objects.all()), [second, first])
+
+    def test_invalid_category_is_rejected_by_full_clean(self):
+        post = Post(author=self.user, body="A political topic.", category="politics")
+
+        with self.assertRaises(ValidationError):
+            post.full_clean()
+
+    def test_like_count_property_counts_likes(self):
+        post = make_post(self.user)
+        Like.objects.create(post=post, user=self.user)
+        Like.objects.create(post=post, user=self.other)
+
+        self.assertEqual(post.like_count, 2)
+
+    def test_annotated_like_count_needs_no_extra_query(self):
+        post = make_post(self.user)
+        Like.objects.create(post=post, user=self.other)
+
+        annotated = Post.objects.annotate(like_count=Count("likes")).get(pk=post.pk)
+        with self.assertNumQueries(0):
+            self.assertEqual(annotated.like_count, 1)
+
+    def test_duplicate_like_is_rejected_by_constraint(self):
+        post = make_post(self.user)
+        Like.objects.create(post=post, user=self.user)
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Like.objects.create(post=post, user=self.user)
+
+        self.assertEqual(Like.objects.filter(post=post, user=self.user).count(), 1)
+
+    def test_likes_cascade_when_post_is_deleted(self):
+        post = make_post(self.user)
+        Like.objects.create(post=post, user=self.other)
+
+        post.delete()
+
+        self.assertEqual(Like.objects.count(), 0)
+
+    def test_posts_cascade_when_author_is_deleted(self):
+        make_post(self.user)
+
+        self.user.delete()
+
+        self.assertEqual(Post.objects.count(), 0)
+
+    def test_image_field_is_optional_with_dated_upload_path(self):
+        field = Post._meta.get_field("image")
+
+        self.assertEqual(field.upload_to, "posts/%Y/%m/")
+        self.assertTrue(field.blank)
+        self.assertTrue(field.null)
+
+
+class FeedListTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.other = make_user("grace")
+        self.url = reverse("feed:list")
+
+    def test_empty_feed_renders_empty_state(self):
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "feed/feed_list.html")
+        self.assertContains(response, "No posts yet. Be the first to post.")
+        self.assertNotContains(response, reverse("feed:create"))
+        self.assertNotContains(response, "New post")
+
+    def test_logged_in_empty_feed_shows_new_post_button(self):
+        self.client.force_login(self.author)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(response, f'href="{reverse("feed:create")}"')
+        self.assertContains(response, "New post")
+
+    def test_logged_in_feed_shows_new_post_button_with_posts(self):
+        make_post(self.author)
+        self.client.force_login(self.author)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(response, f'href="{reverse("feed:create")}"')
+
+    def test_anonymous_feed_has_no_new_post_button_with_posts(self):
+        make_post(self.author)
+
+        response = self.client.get(self.url)
+
+        self.assertNotContains(response, f'href="{reverse("feed:create")}"')
+
+    def test_feed_shows_newest_first_with_author_category_and_likes(self):
+        older = make_post(self.author, body="Older art note", category="art")
+        newer = make_post(
+            self.author, body="Newer science idea", category="science"
+        )
+        now = timezone.now()
+        Post.objects.filter(pk=older.pk).update(created_at=now - timedelta(hours=2))
+        Post.objects.filter(pk=newer.pk).update(created_at=now)
+        Like.objects.create(post=newer, user=self.other)
+
+        response = self.client.get(self.url)
+        html = response.content.decode()
+
+        self.assertLess(html.index("Newer science idea"), html.index("Older art note"))
+        self.assertContains(
+            response, reverse("accounts:profile_public", args=[self.author.username])
+        )
+        self.assertContains(response, "ada")
+        self.assertContains(response, "Science")
+        self.assertContains(response, "Art")
+        self.assertContains(response, "1 like")
+        self.assertContains(response, f'action="{reverse("feed:like_toggle", args=[newer.pk])}"')
+        self.assertContains(response, "<time")
+        self.assertContains(response, "View post")
+
+    def test_feed_is_paginated_twenty_per_page(self):
+        base = timezone.now()
+        for index in range(25):
+            post = make_post(self.author, body=f"Pagination post {index:02d}")
+            Post.objects.filter(pk=post.pk).update(
+                created_at=base - timedelta(minutes=index)
+            )
+
+        page_one = self.client.get(self.url)
+        page_two = self.client.get(f"{self.url}?page=2")
+        page_three = self.client.get(f"{self.url}?page=3")
+
+        self.assertEqual(len(page_one.context["posts"]), 20)
+        self.assertTrue(page_one.context["page_obj"].has_next())
+        self.assertContains(page_one, "Pagination post 00")
+        self.assertNotContains(page_one, "Pagination post 24")
+        self.assertEqual(len(page_two.context["posts"]), 5)
+        self.assertContains(page_two, "Pagination post 24")
+        self.assertContains(page_two, "Page 2 of 2")
+        self.assertEqual(page_three.status_code, 404)
+
+    def test_feed_list_query_count_does_not_grow_with_authors(self):
+        for index in range(8):
+            user = make_user(f"writer{index}")
+            post = make_post(user, body=f"Post by writer {index}")
+            Like.objects.create(post=post, user=self.other)
+
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertLessEqual(len(queries), 4)
+
+    def test_logged_in_feed_marks_liked_posts(self):
+        post = make_post(self.author)
+        Like.objects.create(post=post, user=self.other)
+        self.client.force_login(self.other)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.context["liked_post_ids"], {post.pk})
+        self.assertContains(response, ">Unlike</button>")
+
+
+class PostDetailTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.other = make_user("grace")
+        self.post = make_post(
+            self.author, body="A post about circuits and art.", category="technology"
+        )
+        self.url = reverse("feed:detail", args=[self.post.pk])
+
+    def test_existing_post_detail_renders_full_post(self):
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "feed/feed_detail.html")
+        self.assertContains(response, "A post about circuits and art.")
+        self.assertContains(
+            response, reverse("accounts:profile_public", args=[self.author.username])
+        )
+        self.assertContains(response, "Technology")
+        self.assertContains(response, "0 likes")
+        self.assertContains(response, f'href="{reverse("feed:list")}"')
+
+    def test_missing_post_detail_returns_404(self):
+        response = self.client.get(reverse("feed:detail", args=[999999]))
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_delete_control_only_shown_to_author(self):
+        delete_url = reverse("feed:delete", args=[self.post.pk])
+
+        anon_response = self.client.get(self.url)
+        self.assertNotContains(anon_response, f'action="{delete_url}"')
+
+        self.client.force_login(self.other)
+        other_response = self.client.get(self.url)
+        self.assertNotContains(other_response, f'action="{delete_url}"')
+
+        self.client.force_login(self.author)
+        author_response = self.client.get(self.url)
+        self.assertContains(author_response, f'action="{delete_url}"')
+        self.assertContains(author_response, "Delete post")
+
+    def test_detail_shows_unlike_for_a_post_the_user_liked(self):
+        Like.objects.create(post=self.post, user=self.author)
+        self.client.force_login(self.author)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.context["liked_post_ids"], {self.post.pk})
+        self.assertContains(response, ">Unlike</button>")
+        self.assertContains(response, "1 like")
+
+    def test_detail_shows_like_for_a_post_the_user_has_not_liked(self):
+        self.client.force_login(self.other)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.context["liked_post_ids"], set())
+        self.assertContains(response, ">Like</button>")
+        self.assertNotContains(response, ">Unlike</button>")
+
+
+class PostCreateTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.other = make_user("grace")
+        self.url = reverse("feed:create")
+        self.login_url = reverse("accounts:login")
+
+    def test_create_requires_login_on_get(self):
+        response = self.client.get(self.url)
+
+        self.assertRedirects(response, f"{self.login_url}?next={self.url}")
+
+    def test_create_requires_login_on_post(self):
+        response = self.client.post(self.url, {"body": "Not logged in."})
+
+        self.assertRedirects(response, f"{self.login_url}?next={self.url}")
+        self.assertEqual(Post.objects.count(), 0)
+
+    def test_create_page_renders_fields_and_rule_reminder(self):
+        self.client.force_login(self.author)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "feed/feed_create.html")
+        self.assertContains(
+            response,
+            "No adult/sexual/nude content. Topics: Art, Science, Technology, "
+            "Sports, Philosophy, Personal Development.",
+        )
+        for field in ("body", "category", "image"):
+            self.assertContains(response, f'name="{field}"')
+        self.assertContains(response, 'enctype="multipart/form-data"')
+        self.assertContains(
+            response, "Adult/sexual/nude imagery is forbidden and will be removed."
+        )
+
+    def test_valid_post_creates_post_and_redirects_to_detail(self):
+        self.client.force_login(self.author)
+
+        response = self.client.post(
+            self.url,
+            {"body": "  A thoughtful post about circuits.  ", "category": "technology"},
+            follow=True,
+        )
+
+        post = Post.objects.get()
+        self.assertRedirects(response, reverse("feed:detail", args=[post.pk]))
+        self.assertEqual(post.author, self.author)
+        self.assertEqual(post.body, "A thoughtful post about circuits.")
+        self.assertEqual(post.category, "technology")
+        self.assertFalse(bool(post.image))
+        self.assertContains(response, "Post created.")
+        self.assertContains(response, "A thoughtful post about circuits.")
+
+    def test_omitted_category_falls_back_to_general(self):
+        self.client.force_login(self.author)
+
+        response = self.client.post(self.url, {"body": "A general thought."})
+
+        post = Post.objects.get()
+        self.assertRedirects(response, reverse("feed:detail", args=[post.pk]))
+        self.assertEqual(post.category, "general")
+
+    def test_invalid_category_is_rejected(self):
+        self.client.force_login(self.author)
+
+        response = self.client.post(
+            self.url, {"body": "A post with a bad topic.", "category": "politics"}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("category", response.context["form"].errors)
+        self.assertEqual(Post.objects.count(), 0)
+
+    def test_banned_word_content_is_rejected(self):
+        self.client.force_login(self.author)
+
+        response = self.client.post(
+            self.url, {"body": "This is porn content.", "category": "general"}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context["form"].errors["body"], [FORBIDDEN_CONTENT_ERROR]
+        )
+        self.assertEqual(Post.objects.count(), 0)
+
+    def test_banned_phrase_is_rejected_case_insensitively(self):
+        self.client.force_login(self.author)
+
+        response = self.client.post(
+            self.url, {"body": "Selling ADULT CONTENT here.", "category": "general"}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context["form"].errors["body"], [FORBIDDEN_CONTENT_ERROR]
+        )
+        self.assertEqual(Post.objects.count(), 0)
+
+    def test_body_longer_than_one_thousand_characters_is_rejected(self):
+        self.client.force_login(self.author)
+
+        response = self.client.post(self.url, {"body": "x" * 1001})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("body", response.context["form"].errors)
+        self.assertEqual(Post.objects.count(), 0)
+
+    def test_body_of_exactly_one_thousand_characters_is_accepted(self):
+        self.client.force_login(self.author)
+
+        response = self.client.post(self.url, {"body": "x" * 1000})
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(Post.objects.count(), 1)
+
+    def test_blank_body_is_rejected(self):
+        self.client.force_login(self.author)
+
+        response = self.client.post(self.url, {"body": "   ", "category": "art"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("body", response.context["form"].errors)
+        self.assertEqual(Post.objects.count(), 0)
+
+    def test_author_cannot_be_spoofed_in_form_data(self):
+        self.client.force_login(self.author)
+
+        response = self.client.post(
+            self.url,
+            {"body": "Legitimate post.", "category": "science", "author": self.other.pk},
+        )
+
+        post = Post.objects.get()
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(post.author, self.author)
+
+    def test_non_image_upload_is_rejected(self):
+        self.client.force_login(self.author)
+        upload = SimpleUploadedFile(
+            "notes.txt", b"this is not an image", content_type="text/plain"
+        )
+
+        response = self.client.post(
+            self.url, {"body": "With a bad file.", "category": "art", "image": upload}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("image", response.context["form"].errors)
+        self.assertEqual(Post.objects.count(), 0)
+
+
+class ImageUploadTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls._temp_media = tempfile.mkdtemp(prefix="cyborgist-test-media-")
+        cls._media_override = override_settings(MEDIA_ROOT=cls._temp_media)
+        cls._media_override.enable()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._media_override.disable()
+        shutil.rmtree(cls._temp_media, ignore_errors=True)
+        super().tearDownClass()
+
+    def setUp(self):
+        self.author = make_user("ada")
+        self.url = reverse("feed:create")
+        self.client.force_login(self.author)
+
+    def test_uploading_png_via_create_form_saves_image_and_shows_it(self):
+        response = self.client.post(
+            self.url,
+            {
+                "body": "A post with an image.",
+                "category": "art",
+                "image": make_png("art.png"),
+            },
+        )
+
+        post = Post.objects.get()
+        self.assertRedirects(response, reverse("feed:detail", args=[post.pk]))
+        self.assertTrue(post.image.name.startswith("posts/"))
+        self.assertRegex(post.image.name, r"^posts/\d{4}/\d{2}/art")
+        self.assertTrue(post.image.name.endswith(".png"))
+        self.assertTrue(post.image.storage.exists(post.image.name))
+        self.assertEqual(post.image.url, f"/media/{post.image.name}")
+
+        detail = self.client.get(reverse("feed:detail", args=[post.pk]))
+        self.assertContains(detail, post.image.url)
+        self.assertContains(detail, f'src="/media/{post.image.name}"')
+        self.assertContains(detail, "<img")
+
+        self.client.logout()
+        feed = self.client.get(reverse("feed:list"))
+        self.assertContains(feed, post.image.url)
+
+    def _media_files(self):
+        found = set()
+        for root, _dirs, files in os.walk(self._temp_media):
+            for name in files:
+                found.add(os.path.relpath(os.path.join(root, name), self._temp_media))
+        return found
+
+    def test_upload_with_forbidden_body_does_not_save_post_or_file(self):
+        before = self._media_files()
+
+        response = self.client.post(
+            self.url,
+            {
+                "body": "Some nude content",
+                "category": "art",
+                "image": make_png("blocked.png"),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("body", response.context["form"].errors)
+        self.assertEqual(Post.objects.count(), 0)
+        self.assertEqual(self._media_files(), before)
+
+
+class PostDeleteTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.other = make_user("grace")
+        self.post = make_post(self.author)
+        self.url = reverse("feed:delete", args=[self.post.pk])
+        self.login_url = reverse("accounts:login")
+
+    def test_anonymous_post_redirects_to_login(self):
+        response = self.client.post(self.url)
+
+        self.assertRedirects(response, f"{self.login_url}?next={self.url}")
+        self.assertTrue(Post.objects.filter(pk=self.post.pk).exists())
+
+    def test_anonymous_get_redirects_to_login(self):
+        response = self.client.get(self.url)
+
+        self.assertRedirects(response, f"{self.login_url}?next={self.url}")
+        self.assertTrue(Post.objects.filter(pk=self.post.pk).exists())
+
+    def test_non_author_post_is_forbidden(self):
+        self.client.force_login(self.other)
+
+        response = self.client.post(self.url)
+
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(Post.objects.filter(pk=self.post.pk).exists())
+
+    def test_get_is_not_allowed_even_for_author(self):
+        self.client.force_login(self.author)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 405)
+        self.assertTrue(Post.objects.filter(pk=self.post.pk).exists())
+
+    def test_author_post_deletes_post_and_redirects_to_feed(self):
+        self.client.force_login(self.author)
+
+        response = self.client.post(self.url, follow=True)
+
+        self.assertRedirects(response, reverse("feed:list"))
+        self.assertFalse(Post.objects.filter(pk=self.post.pk).exists())
+        self.assertContains(response, "Post deleted.")
+
+    def test_deleting_unknown_post_returns_404(self):
+        self.client.force_login(self.author)
+
+        response = self.client.post(reverse("feed:delete", args=[999999]))
+
+        self.assertEqual(response.status_code, 404)
+
+
+class LikeToggleTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.other = make_user("grace")
+        self.post = make_post(self.author)
+        self.url = reverse("feed:like_toggle", args=[self.post.pk])
+        self.detail_url = reverse("feed:detail", args=[self.post.pk])
+        self.login_url = reverse("accounts:login")
+
+    def test_anonymous_post_redirects_to_login(self):
+        response = self.client.post(self.url)
+
+        self.assertRedirects(response, f"{self.login_url}?next={self.url}")
+        self.assertEqual(Like.objects.count(), 0)
+
+    def test_get_is_not_allowed_for_logged_in_users(self):
+        self.client.force_login(self.other)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 405)
+        self.assertEqual(Like.objects.count(), 0)
+
+    def test_first_post_likes_post_and_redirects_to_next(self):
+        self.client.force_login(self.other)
+
+        response = self.client.post(self.url, {"next": self.detail_url})
+
+        self.assertRedirects(response, self.detail_url)
+        like = Like.objects.get()
+        self.assertEqual(like.post, self.post)
+        self.assertEqual(like.user, self.other)
+        detail = self.client.get(self.detail_url)
+        self.assertContains(detail, "1 like")
+        self.assertContains(detail, ">Unlike</button>")
+
+    def test_second_post_unlikes_post(self):
+        self.client.force_login(self.other)
+
+        first = self.client.post(self.url, {"next": self.detail_url})
+        second = self.client.post(self.url, {"next": self.detail_url})
+
+        self.assertRedirects(first, self.detail_url)
+        self.assertRedirects(second, self.detail_url)
+        self.assertEqual(Like.objects.count(), 0)
+        detail = self.client.get(self.detail_url)
+        self.assertContains(detail, "0 likes")
+        self.assertContains(detail, ">Like</button>")
+
+    def test_two_users_create_two_unique_likes(self):
+        self.client.force_login(self.other)
+        self.client.post(self.url, {"next": self.detail_url})
+        self.client.force_login(self.author)
+        self.client.post(self.url, {"next": self.detail_url})
+
+        self.assertEqual(Like.objects.filter(post=self.post).count(), 2)
+        self.assertEqual(
+            Like.objects.filter(post=self.post, user=self.other).count(), 1
+        )
+        self.assertEqual(
+            Like.objects.filter(post=self.post, user=self.author).count(), 1
+        )
+        annotated = Post.objects.annotate(like_count=Count("likes")).get(
+            pk=self.post.pk
+        )
+        self.assertEqual(annotated.like_count, 2)
+
+    def test_referer_is_used_when_next_is_absent(self):
+        self.client.force_login(self.other)
+
+        response = self.client.post(self.url, HTTP_REFERER=self.detail_url)
+
+        self.assertRedirects(response, self.detail_url)
+        self.assertEqual(Like.objects.count(), 1)
+
+    def test_next_query_parameter_is_supported(self):
+        self.client.force_login(self.other)
+
+        response = self.client.post(f"{self.url}?next={self.detail_url}")
+
+        self.assertRedirects(response, self.detail_url)
+        self.assertEqual(Like.objects.count(), 1)
+
+    def test_external_next_is_ignored_and_falls_back_to_feed(self):
+        self.client.force_login(self.other)
+
+        response = self.client.post(
+            self.url, {"next": "https://evil.example/phish"}
+        )
+
+        self.assertRedirects(response, reverse("feed:list"))
+        self.assertEqual(Like.objects.count(), 1)
+
+    def test_liking_unknown_post_returns_404(self):
+        self.client.force_login(self.other)
+
+        response = self.client.post(reverse("feed:like_toggle", args=[999999]))
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(Like.objects.count(), 0)
+
+
+class FeedNavigationTests(TestCase):
+    def setUp(self):
+        self.user = make_user("ada")
+
+    def test_navigation_has_feed_link_for_anonymous_users(self):
+        response = self.client.get(reverse("core:home"))
+
+        self.assertContains(response, f'href="{reverse("feed:list")}"')
+        self.assertContains(response, ">Feed</a>")
+
+    def test_navigation_has_feed_link_for_logged_in_users(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("core:home"))
+
+        self.assertContains(response, f'href="{reverse("feed:list")}"')
+        self.assertContains(response, ">Feed</a>")
+
+    def test_feed_nav_link_is_marked_active_on_feed_pages(self):
+        response = self.client.get(reverse("feed:list"))
+
+        self.assertContains(
+            response,
+            f'class="nav-link is-active" href="{reverse("feed:list")}"',
+        )
+
+    def test_legacy_placeholder_url_name_resolves_to_feed_list(self):
+        self.assertEqual(reverse("feed:placeholder"), reverse("feed:list"))
+
         response = self.client.get(reverse("feed:placeholder"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "feed/placeholder.html")
-        self.assertContains(response, "Feed")
-        self.assertContains(response, "Phase C2")
+        self.assertTemplateUsed(response, "feed/feed_list.html")
