@@ -1,15 +1,127 @@
-"""Placeholder view for the feed module (built in Phase C2)."""
-from django.shortcuts import render
+"""Views for the core feed: list, detail, create, delete, and likes."""
+from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.exceptions import PermissionDenied
+from django.db.models import Count
+from django.http import HttpResponseRedirect
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
+from django.utils.http import url_has_allowed_host_and_scheme
+from django.views import View
+from django.views.generic import CreateView, DetailView, ListView
 
-PLACEHOLDER = {
-    "name": "Feed",
-    "phase": "Phase C2",
-    "lead": (
-        "The Cyborgist feed is not open yet. It arrives in Phase C2 with short "
-        "text and image posts and a basic like system."
-    ),
-}
+from .forms import PostForm
+from .models import Like, Post
 
 
-def placeholder(request):
-    return render(request, "feed/placeholder.html", {"module": PLACEHOLDER})
+class FeedListView(ListView):
+    """Public feed of the latest posts, 20 per page."""
+
+    model = Post
+    template_name = "feed/feed_list.html"
+    context_object_name = "posts"
+    paginate_by = 20
+
+    def get_queryset(self):
+        return (
+            Post.objects.select_related("author")
+            .annotate(like_count=Count("likes"))
+            .order_by("-created_at")
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        liked_post_ids = set()
+        if self.request.user.is_authenticated:
+            liked_post_ids = set(
+                Like.objects.filter(
+                    user=self.request.user,
+                    post__in=context["posts"],
+                ).values_list("post_id", flat=True)
+            )
+        context["liked_post_ids"] = liked_post_ids
+        return context
+
+
+class PostDetailView(DetailView):
+    """Full view of a single post."""
+
+    model = Post
+    template_name = "feed/feed_detail.html"
+    context_object_name = "post"
+
+    def get_queryset(self):
+        return (
+            Post.objects.select_related("author")
+            .annotate(like_count=Count("likes"))
+            .order_by("-created_at")
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        liked_post_ids = set()
+        if self.request.user.is_authenticated:
+            if Like.objects.filter(
+                user=self.request.user, post=self.object
+            ).exists():
+                liked_post_ids.add(self.object.pk)
+        context["liked_post_ids"] = liked_post_ids
+        return context
+
+
+class PostCreateView(LoginRequiredMixin, CreateView):
+    """Signed-in members can publish a post."""
+
+    model = Post
+    form_class = PostForm
+    template_name = "feed/feed_create.html"
+
+    def form_valid(self, form):
+        form.instance.author = self.request.user
+        response = super().form_valid(form)
+        messages.success(self.request, "Post created.")
+        return response
+
+    def get_success_url(self):
+        return reverse("feed:detail", kwargs={"pk": self.object.pk})
+
+
+class PostDeleteView(LoginRequiredMixin, View):
+    """Authors can delete their own posts via POST only."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, pk):
+        post = get_object_or_404(Post, pk=pk)
+        if post.author_id != request.user.pk:
+            raise PermissionDenied
+        post.delete()
+        messages.success(request, "Post deleted.")
+        return redirect("feed:list")
+
+
+class LikeToggleView(LoginRequiredMixin, View):
+    """Like or unlike a post (POST only) and return to the previous page."""
+
+    http_method_names = ["post"]
+
+    def _safe_back_url(self, request):
+        candidate = request.POST.get("next") or request.GET.get("next")
+        referer = request.META.get("HTTP_REFERER")
+        for url in (candidate, referer):
+            if url and url_has_allowed_host_and_scheme(
+                url,
+                allowed_hosts={request.get_host()},
+                require_https=request.is_secure(),
+            ):
+                return url
+        return reverse("feed:list")
+
+    def post(self, request, pk):
+        post = get_object_or_404(Post, pk=pk)
+        existing = Like.objects.filter(post=post, user=request.user).first()
+        if existing is None:
+            Like.objects.get_or_create(post=post, user=request.user)
+        else:
+            existing.delete()
+        return HttpResponseRedirect(self._safe_back_url(request))

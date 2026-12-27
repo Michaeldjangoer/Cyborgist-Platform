@@ -1,0 +1,58 @@
+"""Forms for creating feed posts."""
+from django import forms
+
+from .constants import (
+    FORBIDDEN_CONTENT_ERROR,
+    POST_CATEGORIES,
+    contains_forbidden_content,
+)
+from .models import Post
+
+
+class PostForm(forms.ModelForm):
+    """Create a post with a length-limited body and topic guardrails."""
+
+    category = forms.ChoiceField(
+        label="Category",
+        choices=POST_CATEGORIES,
+        required=False,
+        initial="general",
+        help_text="Choose one of the Cyborgist topics.",
+    )
+    body = forms.CharField(
+        label="Post",
+        max_length=1000,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 6,
+                "maxlength": 1000,
+                "placeholder": "Share an idea from one of the allowed topics.",
+            }
+        ),
+        help_text="Up to 1000 characters.",
+    )
+    image = forms.ImageField(
+        label="Image (optional)",
+        required=False,
+        help_text=(
+            "Optional. Adult/sexual/nude imagery is forbidden and will be "
+            "removed. Images are not scanned automatically."
+        ),
+        widget=forms.ClearableFileInput(attrs={"accept": "image/*"}),
+    )
+
+    class Meta:
+        model = Post
+        fields = ("body", "category", "image")
+
+    def clean_category(self):
+        # An omitted/blank category falls back to the model default.
+        return self.cleaned_data.get("category") or "general"
+
+    def clean_body(self):
+        body = self.cleaned_data["body"].strip()
+        if not body:
+            raise forms.ValidationError("Write something before posting.")
+        if contains_forbidden_content(body):
+            raise forms.ValidationError(FORBIDDEN_CONTENT_ERROR)
+        return body
