@@ -2,7 +2,7 @@
 
 Cyborgist is an educational social platform focused on six topics: **Art, Science, Technology, Sports, Philosophy, and Personal Development**. Adult content, pornography, and any sexual or nude imagery are not allowed.
 
-This repository holds the modular Django foundation for the project (Phases C0, C1, and C2). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
+This repository holds the modular Django foundation for the project (Phases C0, C1, C2, and C3). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
 
 ## Status
 
@@ -11,7 +11,7 @@ This repository holds the modular Django foundation for the project (Phases C0, 
 | C0 | Project foundation, landing page, Render-ready settings | Done |
 | C1 | Auth & basic profile | Done — sign-up, login/logout, own and public profiles, profile editing |
 | C2 | Core feed | Done — posts, optional images, pagination, likes, and content guardrails |
-| C3 | Courses (MVP) | Planned — placeholder page only |
+| C3 | Courses (MVP) | Done - courses, ordered lessons, cover images, video embeds, and content guardrails |
 | C4 | Sub-brands | Placeholder pages for Carender and Caromputer are in place |
 | C5 | Polish + deploy | Planned |
 
@@ -21,7 +21,7 @@ This repository holds the modular Django foundation for the project (Phases C0, 
 - SQLite for local development (simple, zero-config)
 - WhiteNoise for static files in production
 - Gunicorn as the production WSGI server on Render
-- Pillow for optional post image uploads (`ImageField`)
+- Pillow for optional post images and course cover uploads (`ImageField`)
 - Plain HTML templates and one hand-written CSS file — no frontend framework, no CDN
 
 ## Project structure
@@ -32,7 +32,7 @@ This repository holds the modular Django foundation for the project (Phases C0, 
 ├── core/               # Landing page, about/rules page, sub-brand placeholders
 ├── accounts/           # Custom user/profile models, auth forms & views, profile pages
 ├── feed/               # Core feed: Post/Like models, views, forms, templates, guardrails
-├── courses/            # Placeholder app for the courses module (C3)
+├── courses/            # Courses MVP: Course/Lesson models, views, forms, templates, guardrails
 ├── templates/          # Base template shared by all apps
 ├── static/css/         # Main stylesheet
 ├── build.sh            # Render build script
@@ -89,7 +89,15 @@ python manage.py createsuperuser
 | `/feed/<int:pk>/` | Post detail |
 | `/feed/<int:pk>/delete/` | Delete a post (POST only, author only) |
 | `/feed/<int:pk>/like/` | Like/unlike toggle (POST only, login required) |
-| `/courses/` | Courses placeholder (Phase C3) |
+| `/courses/` | Public list of published courses (20 per page) |
+| `/courses/new/` | Create a course (login required) |
+| `/courses/<slug>/` | Course detail and ordered lesson list |
+| `/courses/<slug>/edit/` | Edit a course (login required, author or superuser) |
+| `/courses/<slug>/delete/` | Delete a course (POST only, author or superuser) |
+| `/courses/<slug>/lessons/new/` | Add a lesson to a course (author or superuser) |
+| `/courses/<slug>/lessons/<int:pk>/` | Lesson detail with optional video embed or link |
+| `/courses/<slug>/lessons/<int:pk>/edit/` | Edit a lesson (author or superuser) |
+| `/courses/<slug>/lessons/<int:pk>/delete/` | Delete a lesson (POST only, author or superuser) |
 | `/accounts/signup/` | Create an account |
 | `/accounts/login/` | Login with email or username |
 | `/accounts/logout/` | Logout (POST only) |
@@ -148,6 +156,33 @@ The `feed` app provides a minimal public feed for short text posts and optional 
 
 `MEDIA_URL = "/media/"` and `MEDIA_ROOT = BASE_DIR / "media"`; in local development (`DEBUG=True`) Django serves uploaded files from `/media/`, and `media/` is git-ignored. On Render the web disk is ephemeral: uploaded images will **not** persist across redeploys or restarts. That is expected for this demo; durable cloud storage (for example S3) is planned for Phase C5.
 
+## Courses (Phase C3)
+
+The `courses` app provides a working courses MVP: any signed-in member can create a course, add ordered lessons, and optionally attach YouTube or Vimeo video links. Enrollment, payments, and instructor roles are not part of this phase.
+
+| URL | Name | Notes |
+|-----|------|-------|
+| `/courses/` | `courses:list` | Public list of published courses, 20 per page, newest first. Each card shows title, category, truncated description, optional cover image, author link, and date. Unpublished courses never appear here. |
+| `/courses/new/` | `courses:create` | Login required. Fields: title, description (max 3000 characters), category, optional cover image, publish checkbox. Redirects to the new course with a "Course created." message. |
+| `/courses/<slug>/` | `courses:detail` | Published courses are public. Unpublished courses are visible only to their creator and superusers; everyone else gets `404`. Shows ordered lessons plus Edit/Add lesson/Delete controls for the creator or a superuser. |
+| `/courses/<slug>/edit/` | `courses:edit` | Login required, creator or superuser only. The slug never changes when the title is edited. |
+| `/courses/<slug>/delete/` | `courses:delete` | POST only, creator or superuser only. Non-authors get `403`; GET gets `405` (anonymous requests redirect to login). Redirects to `/courses/` with a "Course deleted." message. |
+| `/courses/<slug>/lessons/new/` | `courses:lesson_create` | Creator or superuser only. Fields: title, body (max 5000 characters), order, optional video URL. |
+| `/courses/<slug>/lessons/<int:pk>/` | `courses:lesson_detail` | Visible when the parent course is published, or to the course creator/superuser. Shows the lesson body and an embedded or linked video. |
+| `/courses/<slug>/lessons/<int:pk>/edit/` | `courses:lesson_edit` | Creator or superuser only. |
+| `/courses/<slug>/lessons/<int:pk>/delete/` | `courses:lesson_delete` | POST only, creator or superuser only. Redirects to the course page with a "Lesson deleted." message. |
+
+### Models, slugs, and guardrails
+
+- `Course` stores `title`, a unique `slug`, `description`, optional `cover_image` (`courses/%Y/%m/`), a category, `created_by`, `is_published` (default `False`), and timestamps. It orders newest first.
+- Slugs are generated from the title on first save, with `-2`, `-3`, and so on appended on collisions. Once set, the slug is never regenerated, so course URLs stay stable even if the title changes.
+- Categories reuse the feed's list: `courses/constants.py` re-exports `COURSE_CATEGORIES = POST_CATEGORIES` from `feed.constants`, so the choices stay identical (Art, Science, Technology, Sports, Philosophy, Personal Development, and the `general` fallback).
+- `Lesson` belongs to a `Course` (`related_name="lessons"`), stores `title`, `body`, `order` (ascending, then `id`), optional `video_url`, and timestamps.
+- The same banned-content matcher from `feed.constants` is applied at form level to `Course.title`, `Course.description`, `Lesson.title`, and `Lesson.body`. Create/edit pages repeat the rule reminder: "No adult/sexual/nude content. Topics: Art, Science, Technology, Sports, Philosophy, Personal Development."
+- Video links are embedded in an `<iframe>` only for allowlisted hosts (`youtube.com`, `youtu.be`, `vimeo.com`, including common `www.` subdomains). Common watch/short links are converted to embed player URLs. Every other URL is rendered as a plain link with `target="_blank"` and `rel="noopener noreferrer"`; arbitrary URLs are never auto-embedded. There are no video uploads in this phase.
+- The old `courses:placeholder` URL name is kept as an alias for `/courses/` so links shipped with earlier-phase pages keep working without editing those apps.
+- Course cover images are stored under the same local `media/` directory as post images and share the ephemeral Render disk caveat above until Phase C5 adds cloud storage.
+
 ## Configuration
 
 Settings are read from environment variables. See [.env.example](.env.example) for a template. The project does not load `.env` files itself; export the variables in your shell or set them in the hosting dashboard.
@@ -171,7 +206,7 @@ When `DJANGO_DEBUG=False`, the app refuses to start with the insecure developmen
 python manage.py test
 ```
 
-Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, both sub-brand placeholders, the courses placeholder, the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), and the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, author-only POST deletion, like toggling, unique likes across users, redirect safety, and navigation smoke tests. The suite has 112 tests; run it with the command above.
+Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, both sub-brand placeholders, the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, author-only POST deletion, like toggling, unique likes across users, redirect safety, and navigation smoke tests, and the Phase C3 courses MVP: slug generation/collisions/stability, Course and Lesson models and ordering, published-only listing and pagination, published/unpublished course and lesson visibility, author/superuser management permissions, create/edit/delete flows with POST-only and `403`/`405` handling, form validation (categories, length limits, banned text in course and lesson fields), PNG cover uploads, video embed host allowlist versus plain links, the `courses:placeholder` alias, and navigation active states. The suite has 256 tests; run it with the command above.
 
 ## Deploying to Render
 
@@ -182,7 +217,7 @@ The repository includes a Render Blueprint (`render.yaml`) and `build.sh`:
 3. The build runs `pip install -r requirements.txt`, `collectstatic`, and `migrate`; the service starts with `gunicorn cyborgist.wsgi:application`.
 4. `RENDER_EXTERNAL_HOSTNAME` is detected automatically for `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS`.
 
-SQLite is fine for the first demo, but Render's free instances have ephemeral disk, so the database resets on redeploy. Uploaded post images under `media/` have the same limitation and disappear on redeploy. Moving to a managed Postgres database and persistent/cloud media storage is a deployment-phase task (Phase C5) and does not require changes to application code.
+SQLite is fine for the first demo, but Render's free instances have ephemeral disk, so the database resets on redeploy. Uploaded post images and course cover images under `media/` have the same limitation and disappear on redeploy. Moving to a managed Postgres database and persistent/cloud media storage is a deployment-phase task (Phase C5) and does not require changes to application code.
 
 ## Content rules
 
