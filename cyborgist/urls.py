@@ -16,6 +16,6 @@ urlpatterns = [
 ]
 
 # Serve uploaded media locally during development only. Render's disk is
-# ephemeral; persistent media storage is a Phase C5 task.
+# ephemeral; persistent media storage is future work.
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
