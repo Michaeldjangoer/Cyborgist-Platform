@@ -2,6 +2,7 @@
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
+from django.db import IntegrityError, transaction
 from django.db.models import Count
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect
@@ -121,7 +122,13 @@ class LikeToggleView(LoginRequiredMixin, View):
         post = get_object_or_404(Post, pk=pk)
         existing = Like.objects.filter(post=post, user=request.user).first()
         if existing is None:
-            Like.objects.get_or_create(post=post, user=request.user)
+            try:
+                with transaction.atomic():
+                    Like.objects.create(post=post, user=request.user)
+            except IntegrityError:
+                # A concurrent request created the same like first. Treat it
+                # as already liked instead of failing with a server error.
+                pass
         else:
             existing.delete()
         return HttpResponseRedirect(self._safe_back_url(request))

@@ -8,6 +8,9 @@ from .constants import (
 )
 from .models import Course, Lesson
 
+MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024
+IMAGE_TOO_LARGE_ERROR = "Images must be 5 MB or smaller."
+
 
 class ContentGuardrailMixin:
     """Small shared helper for form-level banned-content checks."""
@@ -50,8 +53,8 @@ class CourseForm(ContentGuardrailMixin, forms.ModelForm):
         required=False,
         widget=forms.ClearableFileInput(attrs={"accept": "image/*"}),
         help_text=(
-            "Optional. Adult/sexual/nude imagery is forbidden and will be "
-            "removed. Images are not scanned automatically."
+            "Optional, up to 5 MB. Adult/sexual/nude imagery is forbidden "
+            "and will be removed. Images are not scanned automatically."
         ),
     )
     is_published = forms.BooleanField(
@@ -75,6 +78,12 @@ class CourseForm(ContentGuardrailMixin, forms.ModelForm):
 
     def clean_category(self):
         return self.cleaned_data.get("category") or "general"
+
+    def clean_cover_image(self):
+        image = self.cleaned_data.get("cover_image")
+        if image and image.size > MAX_IMAGE_SIZE_BYTES:
+            raise forms.ValidationError(IMAGE_TOO_LARGE_ERROR)
+        return image
 
 
 class LessonForm(ContentGuardrailMixin, forms.ModelForm):

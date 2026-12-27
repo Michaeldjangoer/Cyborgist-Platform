@@ -8,6 +8,9 @@ from .constants import (
 )
 from .models import Post
 
+MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024
+IMAGE_TOO_LARGE_ERROR = "Images must be 5 MB or smaller."
+
 
 class PostForm(forms.ModelForm):
     """Create a post with a length-limited body and topic guardrails."""
@@ -35,8 +38,8 @@ class PostForm(forms.ModelForm):
         label="Image (optional)",
         required=False,
         help_text=(
-            "Optional. Adult/sexual/nude imagery is forbidden and will be "
-            "removed. Images are not scanned automatically."
+            "Optional, up to 5 MB. Adult/sexual/nude imagery is forbidden "
+            "and will be removed. Images are not scanned automatically."
         ),
         widget=forms.ClearableFileInput(attrs={"accept": "image/*"}),
     )
@@ -56,3 +59,9 @@ class PostForm(forms.ModelForm):
         if contains_forbidden_content(body):
             raise forms.ValidationError(FORBIDDEN_CONTENT_ERROR)
         return body
+
+    def clean_image(self):
+        image = self.cleaned_data.get("image")
+        if image and image.size > MAX_IMAGE_SIZE_BYTES:
+            raise forms.ValidationError(IMAGE_TOO_LARGE_ERROR)
+        return image

@@ -1,7 +1,15 @@
 """Small allowlist helper for embedding lesson videos safely."""
 from urllib.parse import parse_qs, urlsplit
 
-ALLOWED_VIDEO_HOSTS = frozenset({"youtube.com", "youtu.be", "vimeo.com"})
+ALLOWED_VIDEO_HOSTS = frozenset(
+    {
+        "youtube.com",
+        "youtube-nocookie.com",
+        "youtu.be",
+        "vimeo.com",
+        "player.vimeo.com",
+    }
+)
 
 
 def _normalize_host(hostname):
@@ -17,6 +25,7 @@ def _is_allowed_host(host):
     return (
         host in ALLOWED_VIDEO_HOSTS
         or host.endswith(".youtube.com")
+        or host.endswith(".youtube-nocookie.com")
         or host.endswith(".vimeo.com")
     )
 
@@ -30,14 +39,21 @@ def _build_embed_src(host, parts, original_url):
             return f"https://www.youtube.com/embed/{path_parts[0]}"
         return original_url
 
-    if host == "youtube.com" or host.endswith(".youtube.com"):
+    is_youtube = host == "youtube.com" or host.endswith(".youtube.com")
+    is_youtube_nocookie = host == "youtube-nocookie.com" or host.endswith(
+        ".youtube-nocookie.com"
+    )
+    if is_youtube or is_youtube_nocookie:
         video_id = None
         if parts.path.rstrip("/") == "/watch":
             video_id = parse_qs(parts.query).get("v", [None])[0]
         elif len(path_parts) >= 2 and path_parts[0] in {"embed", "shorts"}:
             video_id = path_parts[1]
         if video_id:
-            return f"https://www.youtube.com/embed/{video_id}"
+            embed_host = (
+                "www.youtube-nocookie.com" if is_youtube_nocookie else "www.youtube.com"
+            )
+            return f"https://{embed_host}/embed/{video_id}"
         return original_url
 
     if host == "vimeo.com" or host.endswith(".vimeo.com"):
