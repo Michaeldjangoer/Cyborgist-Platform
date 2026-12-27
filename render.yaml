@@ -12,3 +12,6 @@ services:
         value: "False"
       - key: DJANGO_SECRET_KEY
         generateValue: true
+      # DJANGO_ALLOWED_HOSTS stays at the local default here. At runtime,
+      # cyborgist/settings.py automatically appends RENDER_EXTERNAL_HOSTNAME
+      # (and its https origin for CSRF) for this service's onrender.com URL.
