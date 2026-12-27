@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block title %}Login — Cyborgist{% endblock %}
+{% block meta_description %}Login to your Cyborgist account with your email or username.{% endblock %}
+
+{% block content %}
+<section class="section auth-section">
+  <div class="container">
+    <div class="auth-wrap">
+      <p class="eyebrow">Account</p>
+      <h1 class="page-title">Login</h1>
+      <p class="page-lead">Use your email address or your username, together with your password.</p>
+
+      <div class="form-card">
+        <form method="post">
+          {% csrf_token %}
+          {% include "accounts/_form_fields.html" %}
+          <div class="form-actions">
+            <button class="button button-primary" type="submit">Login</button>
+          </div>
+        </form>
+        <p class="form-alt">New to Cyborgist? <a href="{% url 'accounts:signup' %}">Create an account</a>.</p>
+        <p class="form-alt form-alt-muted">Password reset by email is not available yet.</p>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -196,6 +196,41 @@ a:hover {
   background: var(--accent);
 }
 
+.nav-link-cta {
+  padding: 0.45rem 1rem;
+  border-radius: 999px;
+  background: var(--dark);
+  color: var(--light);
+  font-weight: 600;
+}
+
+.nav-link-cta:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
+.nav-link-cta.is-active {
+  background: var(--accent-strong);
+  color: #fff;
+}
+
+.nav-link-cta.is-active::after {
+  display: none;
+}
+
+.nav-logout {
+  display: inline-flex;
+  margin: 0;
+}
+
+.nav-button {
+  border: 0;
+  background: none;
+  font-family: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+
 /* Shared typography ----------------------------------------------------- */
 
 .eyebrow {
@@ -710,6 +745,275 @@ a:hover {
   font-weight: 600;
 }
 
+/* Messages -------------------------------------------------------------- */
+
+.messages {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+}
+
+.message {
+  margin: 0;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: 0.92rem;
+  font-weight: 500;
+}
+
+.message-success {
+  border-color: rgba(15, 107, 92, 0.35);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.message-error {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+  color: #6b4a1f;
+}
+
+/* Auth forms ------------------------------------------------------------ */
+
+.auth-section {
+  padding-top: clamp(2.5rem, 6vw, 4rem);
+  padding-bottom: clamp(3.5rem, 7vw, 5rem);
+}
+
+.auth-wrap {
+  max-width: 34rem;
+  margin-inline: auto;
+}
+
+.auth-wrap .page-lead {
+  max-width: none;
+}
+
+.form-card {
+  margin-top: 1.75rem;
+  padding: clamp(1.5rem, 4vw, 2.25rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 24px 60px -44px rgba(16, 24, 29, 0.35);
+}
+
+.form-field {
+  margin-bottom: 1.15rem;
+}
+
+.form-field label {
+  display: block;
+  margin-bottom: 0.4rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.form-field input,
+.form-field textarea {
+  width: 100%;
+  padding: 0.72rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.4;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.form-field textarea {
+  min-height: 8.5rem;
+  resize: vertical;
+}
+
+.form-field input:focus,
+.form-field textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(15, 107, 92, 0.16);
+}
+
+.form-field .helptext {
+  margin-top: 0.4rem;
+  color: var(--ink-faint);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.form-field .helptext ul {
+  margin: 0.35rem 0 0;
+  padding-left: 1.15rem;
+}
+
+.form-error {
+  margin: 0.4rem 0 0;
+  color: #b42318;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.form-errors {
+  margin-bottom: 1.25rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--warning-border);
+  border-radius: 0.75rem;
+  background: var(--warning-bg);
+  font-size: 0.9rem;
+}
+
+.form-errors p {
+  margin: 0;
+}
+
+.form-errors p + p {
+  margin-top: 0.35rem;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.form-alt {
+  margin: 1.1rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.form-alt-muted {
+  margin-top: 0.35rem;
+  color: var(--ink-faint);
+  font-size: 0.82rem;
+}
+
+/* Profiles -------------------------------------------------------------- */
+
+.profile-card {
+  padding: clamp(1.5rem, 4vw, 2.25rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 24px 60px -44px rgba(16, 24, 29, 0.35);
+}
+
+.profile-header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 4.25rem;
+  height: 4.25rem;
+  flex: none;
+  border-radius: 1.15rem;
+  background: linear-gradient(135deg, var(--dark) 0%, var(--accent) 100%);
+  color: var(--light);
+  font-size: 1.65rem;
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.profile-name {
+  margin: 0 0 0.15rem;
+  font-size: 1.55rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+
+.profile-handle {
+  margin: 0;
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.02em;
+}
+
+.profile-meta {
+  display: grid;
+  margin: 1.75rem 0 0;
+  border-top: 1px solid var(--border);
+}
+
+.profile-meta-item {
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.profile-meta-label {
+  margin: 0;
+  padding-top: 0.2rem;
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.profile-meta-value {
+  margin: 0;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.profile-bio {
+  color: var(--ink-soft);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.profile-section-title {
+  margin: 1.75rem 0 0.45rem;
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.profile-joined {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 0.95rem;
+}
+
+.muted {
+  color: var(--ink-faint);
+}
+
+.notice {
+  margin: 1.5rem 0 0;
+  padding: 0.85rem 1rem;
+  border: 1px solid rgba(15, 107, 92, 0.22);
+  border-radius: 0.75rem;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 0.9rem;
+}
+
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
 /* Footer ---------------------------------------------------------------- */
 
 .site-footer {
@@ -827,6 +1131,11 @@ a:hover {
 
   .footer-grid {
     grid-template-columns: 1fr;
+  }
+
+  .profile-meta-item {
+    grid-template-columns: 1fr;
+    gap: 0.15rem;
   }
 }
 

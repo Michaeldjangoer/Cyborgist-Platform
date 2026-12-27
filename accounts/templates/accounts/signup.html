@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+
+{% block title %}Sign up — Cyborgist{% endblock %}
+{% block meta_description %}Create a Cyborgist account.{% endblock %}
+
+{% block content %}
+<section class="section auth-section">
+  <div class="container">
+    <div class="auth-wrap">
+      <p class="eyebrow">Account</p>
+      <h1 class="page-title">Create your account</h1>
+      <p class="page-lead">Join Cyborgist to take part in learning and discussion across Art, Science, Technology, Sports, Philosophy, and Personal Development. Adult content is not allowed on Cyborgist.</p>
+
+      <div class="form-card">
+        <form method="post">
+          {% csrf_token %}
+          {% include "accounts/_form_fields.html" %}
+          <div class="form-actions">
+            <button class="button button-primary" type="submit">Create account</button>
+          </div>
+        </form>
+        <p class="form-alt">Already have an account? <a href="{% url 'accounts:login' %}">Login</a></p>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

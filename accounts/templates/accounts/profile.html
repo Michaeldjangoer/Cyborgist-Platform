@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}Your profile — Cyborgist{% endblock %}
+
+{% block content %}
+<section class="page-hero">
+  <div class="container narrow">
+    <p class="eyebrow">Account</p>
+    <h1 class="page-title">Your profile</h1>
+    <p class="page-lead">Your account details and the public profile other members can see.</p>
+  </div>
+</section>
+
+<section class="section section-tight">
+  <div class="container narrow">
+    <div class="profile-card">
+      <div class="profile-header">
+        <span class="avatar" aria-hidden="true">{{ user.username|slice:":1" }}</span>
+        <div>
+          <h2 class="profile-name">{{ user.username }}</h2>
+          <p class="profile-handle">Member since {{ user.date_joined|date:"F j, Y" }}</p>
+        </div>
+      </div>
+
+      <dl class="profile-meta">
+        <div class="profile-meta-item">
+          <dt class="profile-meta-label">Username</dt>
+          <dd class="profile-meta-value">{{ user.username }}</dd>
+        </div>
+        <div class="profile-meta-item">
+          <dt class="profile-meta-label">Email</dt>
+          <dd class="profile-meta-value">{{ user.email }}</dd>
+        </div>
+        <div class="profile-meta-item">
+          <dt class="profile-meta-label">Joined</dt>
+          <dd class="profile-meta-value">{{ user.date_joined|date:"F j, Y" }}</dd>
+        </div>
+        <div class="profile-meta-item">
+          <dt class="profile-meta-label">Bio</dt>
+          <dd class="profile-meta-value profile-bio">{% if user.profile.bio %}{{ user.profile.bio }}{% else %}<span class="muted">No bio yet.</span>{% endif %}</dd>
+        </div>
+      </dl>
+
+      <p class="notice">This is your profile page. Profile editing comes in a later phase.</p>
+
+      <div class="profile-actions">
+        <a class="button button-primary" href="{% url 'accounts:profile_edit' %}">Edit profile</a>
+        <a class="button button-secondary" href="{% url 'accounts:profile_public' user.username %}">View public profile</a>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

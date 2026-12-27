@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}Edit profile — Cyborgist{% endblock %}
+
+{% block content %}
+<section class="section auth-section">
+  <div class="container">
+    <div class="auth-wrap">
+      <p class="eyebrow">Account</p>
+      <h1 class="page-title">Edit profile</h1>
+      <p class="page-lead">Update your public username and bio. Your email address stays private and cannot be changed here.</p>
+
+      <div class="form-card">
+        <form method="post">
+          {% csrf_token %}
+          {% include "accounts/_form_fields.html" %}
+          <div class="form-actions">
+            <button class="button button-primary" type="submit">Save changes</button>
+            <a class="button button-secondary" href="{% url 'accounts:profile' %}">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
