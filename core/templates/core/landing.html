@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+
+{% block title %}Cyborgist — Educational social platform{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <div class="container hero-grid">
+    <div class="hero-copy">
+      <p class="eyebrow">Educational social platform</p>
+      <h1 class="hero-title">Cyborgist</h1>
+      <p class="hero-lead">One place for learning and discussion across six focused topics, bringing together short posts, visual updates, and courses as the platform grows.</p>
+      <div class="hero-actions">
+        <a class="button button-primary" href="#topics">Explore the topics</a>
+        <a class="button button-secondary" href="{% url 'core:about' %}">Read the community rules</a>
+      </div>
+    </div>
+
+    <aside class="scope-card" aria-label="Cyborgist content scope">
+      <div class="scope-card-head">
+        <span class="mono-label">Scope</span>
+        <span class="status-pill">06 topics</span>
+      </div>
+      <ol class="scope-list">
+        {% for topic in topics %}
+        <li>
+          <span class="scope-index">0{{ forloop.counter }}</span>
+          <span>{{ topic.name }}</span>
+        </li>
+        {% endfor %}
+      </ol>
+      <p class="scope-note">Adult content, pornography, and any sexual or nude imagery are not allowed.</p>
+    </aside>
+  </div>
+</section>
+
+<section id="topics" class="section">
+  <div class="container">
+    <div class="section-head">
+      <p class="eyebrow">Focus areas</p>
+      <h2 class="section-title">What you can explore</h2>
+      <p class="section-lead">Everything on Cyborgist belongs to one of these six topics. Content outside this scope is not part of the platform.</p>
+    </div>
+
+    <ul class="topic-grid">
+      {% for topic in topics %}
+      <li class="topic-card">
+        <span class="topic-number">0{{ forloop.counter }}</span>
+        <h3 class="topic-name">{{ topic.name }}</h3>
+        <p class="topic-text">{{ topic.description }}</p>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+</section>
+
+<section class="section section-alt">
+  <div class="container">
+    <div class="section-head">
+      <p class="eyebrow">Platform modules</p>
+      <h2 class="section-title">Planned for the next phases</h2>
+      <p class="section-lead">Cyborgist grows one module at a time. Each area below has its own place in the codebase and will open as its phase ships.</p>
+    </div>
+
+    <div class="feature-grid">
+      <a class="feature-card" href="{% url 'feed:placeholder' %}">
+        <div class="feature-card-top">
+          <span class="feature-tag">Planned &middot; Phase C2</span>
+          <span class="feature-arrow" aria-hidden="true">&rarr;</span>
+        </div>
+        <h3 class="feature-title">Feed</h3>
+        <p class="feature-text">Short text and image posts with a simple like system.</p>
+      </a>
+
+      <a class="feature-card" href="{% url 'courses:placeholder' %}">
+        <div class="feature-card-top">
+          <span class="feature-tag">Planned &middot; Phase C3</span>
+          <span class="feature-arrow" aria-hidden="true">&rarr;</span>
+        </div>
+        <h3 class="feature-title">Courses</h3>
+        <p class="feature-text">Course pages that can be created and viewed by the community.</p>
+      </a>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <div class="section-head">
+      <p class="eyebrow">Sub-brands</p>
+      <h2 class="section-title">Carender and Caromputer</h2>
+      <p class="section-lead">Both are Cyborgist sub-brands. Each has a placeholder page for now and will be developed as a separate project.</p>
+    </div>
+
+    <div class="brand-grid">
+      <a class="brand-card" href="{% url 'core:carender' %}">
+        <div>
+          <p class="brand-label">Sub-brand</p>
+          <h3 class="brand-title">Carender</h3>
+        </div>
+        <span class="brand-link">Visit placeholder page <span aria-hidden="true">&rarr;</span></span>
+      </a>
+
+      <a class="brand-card" href="{% url 'core:caromputer' %}">
+        <div>
+          <p class="brand-label">Sub-brand</p>
+          <h3 class="brand-title">Caromputer</h3>
+        </div>
+        <span class="brand-link">Visit placeholder page <span aria-hidden="true">&rarr;</span></span>
+      </a>
+    </div>
+  </div>
+</section>
+
+<section class="section section-standards">
+  <div class="container">
+    <div class="standards-card">
+      <div class="standards-copy">
+        <p class="eyebrow eyebrow-light">Community standards</p>
+        <h2 class="section-title">Content rules</h2>
+        <p class="standards-text">Cyborgist is a place for learning and constructive discussion. Every post must fit the six focus areas, and adult content is never permitted: no pornography, and no sexual or nude imagery.</p>
+      </div>
+      <a class="button button-light" href="{% url 'core:about' %}">About &amp; Rules</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

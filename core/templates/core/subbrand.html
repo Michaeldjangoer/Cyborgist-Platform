@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block title %}{{ brand.name }} — A Cyborgist sub-brand{% endblock %}
+{% block meta_description %}{{ brand.name }} is a Cyborgist sub-brand. This is a placeholder page.{% endblock %}
+
+{% block content %}
+<section class="page-hero">
+  <div class="container narrow">
+    <p class="eyebrow">Sub-brand &middot; Placeholder</p>
+    <h1 class="page-title">{{ brand.name }}</h1>
+    <p class="page-lead">{{ brand.name }} is a Cyborgist sub-brand. Its dedicated page is planned for a future phase.</p>
+    <div class="hero-actions">
+      <a class="button button-primary" href="{% url 'core:home' %}">Back to Cyborgist</a>
+      <a class="button button-secondary" href="{% url 'core:about' %}">About &amp; Rules</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block title %}About & Rules — Cyborgist{% endblock %}
+{% block meta_description %}Learn what Cyborgist is, which topics are allowed, and the community content rules.{% endblock %}
+
+{% block content %}
+<section class="page-hero">
+  <div class="container narrow">
+    <p class="eyebrow">About</p>
+    <h1 class="page-title">About Cyborgist</h1>
+    <p class="page-lead">Cyborgist is an educational social platform that brings together discussion, visual posts, and courses in one place.</p>
+  </div>
+</section>
+
+<section class="section section-tight">
+  <div class="container narrow">
+    <article class="prose">
+      <h2>What Cyborgist is</h2>
+      <p>Cyborgist combines selected features from social and learning platforms: short posts and discussions, a community feel, visual posts, and educational video and courses. The platform is built in modular phases so each part can grow without rewriting the core.</p>
+
+      <h2>Allowed content topics</h2>
+      <p>All content on Cyborgist must fit one of these six topics:</p>
+      <ul class="pill-list">
+        {% for topic in topics %}
+        <li>{{ topic.name }}</li>
+        {% endfor %}
+      </ul>
+
+      <h2>Forbidden content</h2>
+      <div class="callout callout-warning">
+        <p><strong>Adult content is not allowed on Cyborgist.</strong></p>
+        <p>Pornography and any sexual or nude imagery are strictly forbidden, along with any feature that promotes or distributes them.</p>
+      </div>
+
+      <h2>Sub-brands</h2>
+      <p>Carender and Caromputer are sub-brands of Cyborgist. They have simple placeholder pages for now and remain separate projects from the Cyborgist codebase.</p>
+      <ul class="inline-links">
+        <li><a href="{% url 'core:carender' %}">Carender placeholder &rarr;</a></li>
+        <li><a href="{% url 'core:caromputer' %}">Caromputer placeholder &rarr;</a></li>
+      </ul>
+    </article>
+  </div>
+</section>
+{% endblock %}
