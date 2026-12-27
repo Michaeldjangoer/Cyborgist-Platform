@@ -1,15 +1,261 @@
-"""Placeholder view for the courses module (built in Phase C3)."""
-from django.shortcuts import render
+"""Views for the courses MVP: course pages and their ordered lessons."""
+from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.exceptions import PermissionDenied
+from django.db.models import Prefetch, Q
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse
+from django.views import View
+from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
-PLACEHOLDER = {
-    "name": "Courses",
-    "phase": "Phase C3",
-    "lead": (
-        "Courses are not open yet. Phase C3 adds the course model plus list and "
-        "detail pages, with no real payment system yet."
-    ),
-}
+from .forms import CourseForm, LessonForm
+from .models import Course, Lesson
+from .video import get_video_embed
 
 
-def placeholder(request):
-    return render(request, "courses/placeholder.html", {"module": PLACEHOLDER})
+def can_manage_course(user, course):
+    """Course creators and superusers may manage a course and its lessons."""
+    return bool(
+        user.is_authenticated
+        and (user.is_superuser or course.created_by_id == user.pk)
+    )
+
+
+class CourseListView(ListView):
+    """Public list of published courses, 20 per page, newest first."""
+
+    model = Course
+    template_name = "courses/course_list.html"
+    context_object_name = "courses"
+    paginate_by = 20
+
+    def get_queryset(self):
+        return (
+            Course.objects.filter(is_published=True)
+            .select_related("created_by")
+            .order_by("-created_at")
+        )
+
+
+class CourseDetailView(DetailView):
+    """Published courses are public; unpublished ones only for owner/staff."""
+
+    model = Course
+    template_name = "courses/course_detail.html"
+    context_object_name = "course"
+
+    def get_queryset(self):
+        queryset = Course.objects.select_related("created_by").prefetch_related(
+            Prefetch("lessons", queryset=Lesson.objects.order_by("order", "id"))
+        )
+        user = self.request.user
+        if user.is_authenticated and user.is_superuser:
+            return queryset
+        if user.is_authenticated:
+            return queryset.filter(Q(is_published=True) | Q(created_by=user))
+        return queryset.filter(is_published=True)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["can_manage"] = can_manage_course(self.request.user, self.object)
+        return context
+
+
+class CourseOwnerMixin(LoginRequiredMixin):
+    """Resolve a course by slug and require its creator or a superuser."""
+
+    def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return self.handle_no_permission()
+        self.course = get_object_or_404(
+            Course.objects.select_related("created_by"), slug=kwargs["slug"]
+        )
+        if not can_manage_course(request.user, self.course):
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+
+class CourseCreateView(LoginRequiredMixin, CreateView):
+    """Any signed-in member can create a course."""
+
+    model = Course
+    form_class = CourseForm
+    template_name = "courses/course_form.html"
+    extra_context = {
+        "page_heading": "New course",
+        "page_lead": (
+            "Create a course for the Cyborgist community. You can keep it "
+            "unpublished until it is ready."
+        ),
+        "submit_label": "Create course",
+    }
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["cancel_url"] = reverse("courses:list")
+        return context
+
+    def form_valid(self, form):
+        form.instance.created_by = self.request.user
+        response = super().form_valid(form)
+        messages.success(self.request, "Course created.")
+        return response
+
+    def get_success_url(self):
+        return self.object.get_absolute_url()
+
+
+class CourseUpdateView(CourseOwnerMixin, UpdateView):
+    """Course creators and superusers can edit a course; its slug stays put."""
+
+    model = Course
+    form_class = CourseForm
+    template_name = "courses/course_form.html"
+    context_object_name = "course"
+    extra_context = {
+        "page_heading": "Edit course",
+        "page_lead": (
+            "Update the course details. The course URL stays the same even "
+            "if the title changes."
+        ),
+        "submit_label": "Save changes",
+    }
+
+    def get_object(self, queryset=None):
+        return self.course
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["cancel_url"] = self.course.get_absolute_url()
+        return context
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        messages.success(self.request, "Course updated.")
+        return response
+
+    def get_success_url(self):
+        return self.object.get_absolute_url()
+
+
+class CourseDeleteView(CourseOwnerMixin, View):
+    """Delete a course via POST only (creator or superuser)."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, slug):
+        self.course.delete()
+        messages.success(request, "Course deleted.")
+        return redirect("courses:list")
+
+
+class LessonCreateView(CourseOwnerMixin, CreateView):
+    """Add a lesson to a course (creator or superuser)."""
+
+    model = Lesson
+    form_class = LessonForm
+    template_name = "courses/lesson_form.html"
+    extra_context = {
+        "page_heading": "Add lesson",
+        "page_lead": (
+            "Add a lesson to this course. Use the order field to choose "
+            "where it appears in the lesson list."
+        ),
+        "submit_label": "Create lesson",
+    }
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["course"] = self.course
+        context["cancel_url"] = self.course.get_absolute_url()
+        return context
+
+    def form_valid(self, form):
+        form.instance.course = self.course
+        response = super().form_valid(form)
+        messages.success(self.request, "Lesson created.")
+        return response
+
+    def get_success_url(self):
+        return reverse(
+            "courses:lesson_detail",
+            kwargs={"slug": self.course.slug, "pk": self.object.pk},
+        )
+
+
+class LessonUpdateView(CourseOwnerMixin, UpdateView):
+    """Edit a lesson within its course (creator or superuser)."""
+
+    model = Lesson
+    form_class = LessonForm
+    template_name = "courses/lesson_form.html"
+    context_object_name = "lesson"
+    extra_context = {
+        "page_heading": "Edit lesson",
+        "page_lead": "Update this lesson's content, order, or video link.",
+        "submit_label": "Save changes",
+    }
+
+    def get_queryset(self):
+        return Lesson.objects.filter(course=self.course).order_by("order", "id")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["course"] = self.course
+        context["cancel_url"] = reverse(
+            "courses:lesson_detail",
+            kwargs={"slug": self.course.slug, "pk": self.object.pk},
+        )
+        return context
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        messages.success(self.request, "Lesson updated.")
+        return response
+
+    def get_success_url(self):
+        return reverse(
+            "courses:lesson_detail",
+            kwargs={"slug": self.course.slug, "pk": self.object.pk},
+        )
+
+
+class LessonDeleteView(CourseOwnerMixin, View):
+    """Delete a lesson via POST only (creator or superuser)."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, slug, pk):
+        lesson = get_object_or_404(Lesson, pk=pk, course=self.course)
+        lesson.delete()
+        messages.success(request, "Lesson deleted.")
+        return redirect("courses:detail", slug=self.course.slug)
+
+
+class LessonDetailView(DetailView):
+    """A lesson is visible when its course is published or the viewer manages it."""
+
+    model = Lesson
+    template_name = "courses/lesson_detail.html"
+    context_object_name = "lesson"
+
+    def get_queryset(self):
+        queryset = Lesson.objects.select_related(
+            "course", "course__created_by"
+        ).filter(course__slug=self.kwargs["slug"])
+        user = self.request.user
+        if user.is_authenticated and user.is_superuser:
+            return queryset
+        if user.is_authenticated:
+            return queryset.filter(
+                Q(course__is_published=True) | Q(course__created_by=user)
+            )
+        return queryset.filter(course__is_published=True)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        lesson = self.object
+        context["course"] = lesson.course
+        context["video_embed"] = get_video_embed(lesson.video_url)
+        context["can_manage"] = can_manage_course(self.request.user, lesson.course)
+        return context

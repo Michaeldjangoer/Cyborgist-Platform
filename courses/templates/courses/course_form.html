@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+
+{% block title %}{{ page_heading }} — Cyborgist{% endblock %}
+{% block meta_description %}{{ page_heading }} on Cyborgist.{% endblock %}
+
+{% block content %}
+<section class="page-hero">
+  <div class="container narrow">
+    <p class="eyebrow">Courses</p>
+    <h1 class="page-title">{{ page_heading }}</h1>
+    <p class="page-lead">{{ page_lead }}</p>
+  </div>
+</section>
+
+<section class="section section-tight">
+  <div class="container narrow">
+    <div class="callout callout-warning feed-rule">
+      <p><strong>Community rule:</strong> No adult/sexual/nude content. Topics: Art, Science, Technology, Sports, Philosophy, Personal Development.</p>
+    </div>
+
+    <div class="form-card feed-form-card">
+      <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+        <div class="form-errors" role="alert">
+          {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+        </div>
+        {% endif %}
+
+        {% for field in form %}
+        <div class="form-field">
+          <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+          {{ field }}
+          {% if field.help_text %}<div class="helptext">{{ field.help_text|safe }}</div>{% endif %}
+          {% for error in field.errors %}<p class="form-error">{{ error }}</p>{% endfor %}
+        </div>
+        {% endfor %}
+
+        <div class="form-actions">
+          <button class="button button-primary" type="submit">{{ submit_label }}</button>
+          <a class="button button-secondary" href="{{ cancel_url }}">Cancel</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}

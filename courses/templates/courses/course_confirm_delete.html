@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block title %}Delete {{ course.title }} — Cyborgist{% endblock %}
+
+{% block content %}
+<section class="page-hero">
+  <div class="container narrow">
+    <p class="eyebrow">Courses</p>
+    <h1 class="page-title">Delete course</h1>
+    <p class="page-lead">This action cannot be undone.</p>
+  </div>
+</section>
+
+<section class="section section-tight">
+  <div class="container narrow">
+    <div class="form-card">
+      <p>Delete <strong>{{ course.title }}</strong> and all of its lessons?</p>
+      <form method="post" action="{% url 'courses:delete' course.slug %}">
+        {% csrf_token %}
+        <div class="form-actions">
+          <button class="button button-danger" type="submit">Delete course</button>
+          <a class="button button-secondary" href="{{ course.get_absolute_url }}">Cancel</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}

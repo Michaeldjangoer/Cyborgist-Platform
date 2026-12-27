@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block title %}{{ lesson.title }} — {{ course.title }} — Cyborgist{% endblock %}
+{% block meta_description %}Lesson from {{ course.title }} on Cyborgist.{% endblock %}
+
+{% block content %}
+<section class="page-hero">
+  <div class="container narrow">
+    <p class="eyebrow">Lesson &middot; <a href="{% url 'courses:detail' course.slug %}">{{ course.title }}</a></p>
+    <h1 class="page-title">{{ lesson.title }}</h1>
+    <p class="page-lead">By <a href="{% url 'accounts:profile_public' course.created_by.username %}">{{ course.created_by.username }}</a> &middot; {{ course.get_category_display }}</p>
+
+    {% if can_manage %}
+    <div class="hero-actions">
+      <a class="button button-primary" href="{% url 'courses:lesson_edit' course.slug lesson.pk %}">Edit lesson</a>
+      <form class="inline-delete-form" method="post" action="{% url 'courses:lesson_delete' course.slug lesson.pk %}">
+        {% csrf_token %}
+        <button class="button button-secondary button-danger" type="submit">Delete lesson</button>
+      </form>
+    </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="section section-tight">
+  <div class="container narrow">
+    <article class="lesson-card">
+      <div class="lesson-body">{{ lesson.body }}</div>
+
+      {% if video_embed %}
+      <div class="video-embed">
+        <iframe src="{{ video_embed.src }}" data-video-url="{{ video_embed.original_url }}" title="Video for {{ lesson.title }}" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+      </div>
+      {% elif lesson.video_url %}
+      <p class="video-external">
+        <a href="{{ lesson.video_url }}" target="_blank" rel="noopener noreferrer">Watch the video</a>
+      </p>
+      {% endif %}
+    </article>
+
+    <div class="detail-back">
+      <a class="button button-secondary" href="{% url 'courses:detail' course.slug %}">Back to course</a>
+    </div>
+  </div>
+</section>
+{% endblock %}
