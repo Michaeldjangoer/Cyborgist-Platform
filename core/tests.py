@@ -35,6 +35,31 @@ class LandingPageTests(SimpleTestCase):
         self.assertContains(response, reverse("core:carender"))
         self.assertContains(response, reverse("core:caromputer"))
 
+    def test_landing_page_contains_both_sub_brand_names(self):
+        response = self.client.get(reverse("core:home"))
+
+        self.assertContains(response, "Carender")
+        self.assertContains(response, "Caromputer")
+
+    def test_landing_page_shows_two_sub_brand_cards_with_descriptions(self):
+        response = self.client.get(reverse("core:home"))
+
+        html = response.content.decode("utf-8")
+        self.assertEqual(html.count('class="brand-card"'), 2)
+        self.assertEqual(html.count('class="brand-link"'), 2)
+        self.assertEqual(html.count(">Explore <span"), 2)
+        self.assertContains(
+            response,
+            "A Cyborgist sub-brand. More details coming soon.",
+            count=2,
+        )
+
+    def test_landing_page_card_links_point_to_sub_brand_pages(self):
+        response = self.client.get(reverse("core:home"))
+
+        self.assertContains(response, 'href="/carender/"')
+        self.assertContains(response, 'href="/caromputer/"')
+
 
 class AboutPageTests(SimpleTestCase):
     def test_about_page_renders_with_rules(self):
@@ -64,3 +89,57 @@ class SubBrandPageTests(SimpleTestCase):
         self.assertTemplateUsed(response, "core/subbrand.html")
         self.assertContains(response, "Caromputer")
         self.assertContains(response, "sub-brand")
+
+    def test_carender_page_returns_200(self):
+        response = self.client.get(reverse("core:carender"))
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_caromputer_page_returns_200(self):
+        response = self.client.get(reverse("core:caromputer"))
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_carender_page_contains_brand_name(self):
+        response = self.client.get(reverse("core:carender"))
+
+        self.assertContains(response, '<h1 class="page-title">Carender</h1>')
+
+    def test_caromputer_page_contains_brand_name(self):
+        response = self.client.get(reverse("core:caromputer"))
+
+        self.assertContains(response, '<h1 class="page-title">Caromputer</h1>')
+
+    def test_carender_page_has_backed_by_footer_and_home_link(self):
+        response = self.client.get(reverse("core:carender"))
+
+        self.assertContains(response, "Backed by Cyborgist")
+        self.assertContains(response, "Carender is a sub-brand of Cyborgist.")
+        self.assertContains(
+            response,
+            '<a class="button button-secondary" href="/">Back to Cyborgist</a>',
+            html=True,
+        )
+
+    def test_caromputer_page_has_backed_by_footer_and_home_link(self):
+        response = self.client.get(reverse("core:caromputer"))
+
+        self.assertContains(response, "Backed by Cyborgist")
+        self.assertContains(response, "Caromputer is a sub-brand of Cyborgist.")
+        self.assertContains(
+            response,
+            '<a class="button button-secondary" href="/">Back to Cyborgist</a>',
+            html=True,
+        )
+
+    def test_sub_brand_pages_show_coming_soon_badge_and_one_liner(self):
+        for name in ("carender", "caromputer"):
+            with self.subTest(brand=name):
+                response = self.client.get(reverse(f"core:{name}"))
+
+                self.assertContains(response, "Coming soon")
+                self.assertContains(
+                    response,
+                    "A Cyborgist sub-brand. More details coming soon.",
+                )
+                self.assertContains(response, "Backed by Cyborgist")
