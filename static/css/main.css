@@ -256,6 +256,10 @@ a:hover {
   letter-spacing: -0.045em;
 }
 
+.page-title {
+  overflow-wrap: anywhere;
+}
+
 .hero-lead,
 .page-lead {
   max-width: 38rem;
@@ -270,6 +274,7 @@ a:hover {
 .hero-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.75rem;
   margin-top: 2rem;
 }
@@ -281,6 +286,7 @@ a:hover {
   padding: 0.85rem 1.4rem;
   border: 1px solid transparent;
   border-radius: 999px;
+  font-family: inherit;
   font-size: 0.925rem;
   font-weight: 600;
   line-height: 1.2;
@@ -1304,6 +1310,7 @@ a:hover {
   margin: 0;
   font-size: 1.15rem;
   line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 .course-card-title a {
@@ -1328,6 +1335,7 @@ a:hover {
   padding-top: 0.35rem;
   color: var(--ink-faint);
   font-size: 0.85rem;
+  overflow-wrap: anywhere;
 }
 
 .course-detail-card,
@@ -1625,7 +1633,17 @@ a:hover {
   }
 
   .site-nav {
-    gap: 0.15rem 1rem;
+    width: 100%;
+    gap: 0.3rem 0.95rem;
+  }
+
+  .nav-link {
+    padding: 0.3rem 0;
+    font-size: 0.88rem;
+  }
+
+  .nav-link-cta {
+    padding: 0.38rem 0.85rem;
   }
 
   .topic-grid,
@@ -1634,9 +1652,18 @@ a:hover {
     grid-template-columns: 1fr;
   }
 
+  .brand-card {
+    min-height: 0;
+    gap: 1.5rem;
+  }
+
   .standards-card {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .subbrand-backing .button {
+    width: 100%;
   }
 
   .footer-grid {

@@ -16,7 +16,7 @@
       <a class="button button-secondary" href="{% url 'courses:lesson_create' course.slug %}">Add lesson</a>
       <form class="inline-delete-form" method="post" action="{% url 'courses:delete' course.slug %}">
         {% csrf_token %}
-        <button class="button button-secondary button-danger" type="submit">Delete course</button>
+        <button class="button button-danger" type="submit">Delete course</button>
       </form>
     </div>
     {% endif %}

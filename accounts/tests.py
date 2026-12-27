@@ -329,7 +329,7 @@ class ProfileViewTests(TestCase):
 
         self.assertRedirects(response, f"{reverse('accounts:login')}?next={url}")
 
-    def test_profile_shows_own_details_and_placeholder_message(self):
+    def test_profile_shows_own_details_and_edit_hint(self):
         self.client.force_login(self.user)
 
         response = self.client.get(reverse("accounts:profile"))
@@ -342,7 +342,8 @@ class ProfileViewTests(TestCase):
         self.assertContains(response, date_filter(self.user.date_joined, "F j, Y"))
         self.assertContains(
             response,
-            "This is your profile page. Profile editing comes in a later phase.",
+            "Use Edit profile to update your public username and bio. "
+            "Your email stays private.",
         )
 
     def test_profile_shows_empty_bio_placeholder(self):

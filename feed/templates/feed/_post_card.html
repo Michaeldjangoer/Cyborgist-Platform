@@ -26,7 +26,7 @@
     {% if show_delete and user.is_authenticated and user.pk == post.author.pk %}
     <form class="post-delete-form" method="post" action="{% url 'feed:delete' post.pk %}">
       {% csrf_token %}
-      <button class="button button-secondary button-small button-danger" type="submit">Delete post</button>
+      <button class="button button-danger button-small" type="submit">Delete post</button>
     </form>
     {% endif %}
   </footer>
