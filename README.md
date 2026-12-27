@@ -2,7 +2,13 @@
 
 Cyborgist is an educational social platform focused on six topics: **Art, Science, Technology, Sports, Philosophy, and Personal Development**. Adult content, pornography, and any sexual or nude imagery are not allowed.
 
-This repository holds the modular Django foundation for the project (Phases C0, C1, C2, C3, and C4). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
+This repository holds the modular Django foundation for the project (Phases C0–C5 complete). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
+
+## Live Demo
+
+**https://cyborgist.onrender.com** *(placeholder - replace with the real URL after the first Render deploy)*
+
+The demo runs on Render's free tier. See [DEPLOY.md](DEPLOY.md) before going live. On the free service the database and uploaded images reset on every redeploy or restart; see [Known Limitations](#known-limitations).
 
 ## Status
 
@@ -11,17 +17,17 @@ This repository holds the modular Django foundation for the project (Phases C0, 
 | C0 | Project foundation, landing page, Render-ready settings | Done |
 | C1 | Auth & basic profile | Done — sign-up, login/logout, own and public profiles, profile editing |
 | C2 | Core feed | Done — posts, optional images, pagination, likes, and content guardrails |
-| C3 | Courses (MVP) | Done - courses, ordered lessons, cover images, video embeds, and content guardrails |
-| C4 | Sub-brands | Done - polished Carender and Caromputer pages with a "Backed by Cyborgist" footer, plus sub-brand cards on the landing page |
-| C5 | Polish + deploy | Planned |
+| C3 | Courses (MVP) | Done — courses, ordered lessons, cover images, video embeds, and content guardrails |
+| C4 | Sub-brands | Done — Carender and Caromputer pages with a "Backed by Cyborgist" footer, plus sub-brand cards on the landing page |
+| C5 | Polish + deploy prep | Done — UI polish, custom 404/500 pages, production security settings, Render config verification, and DEPLOY.md |
 
 ## Tech stack
 
 - Python 3.13 and Django 5.2 LTS
-- SQLite for local development (simple, zero-config)
+- SQLite for local development (simple, zero-config; also used by the free Render demo)
 - WhiteNoise for static files in production
 - Gunicorn as the production WSGI server on Render
-- Pillow for optional post images and course cover uploads (`ImageField`)
+- Pillow for optional post images and course cover uploads (`ImageField`, 5 MB maximum)
 - Plain HTML templates and one hand-written CSS file — no frontend framework, no CDN
 
 ## Project structure
@@ -33,10 +39,11 @@ This repository holds the modular Django foundation for the project (Phases C0, 
 ├── accounts/           # Custom user/profile models, auth forms & views, profile pages
 ├── feed/               # Core feed: Post/Like models, views, forms, templates, guardrails
 ├── courses/            # Courses MVP: Course/Lesson models, views, forms, templates, guardrails
-├── templates/          # Base template shared by all apps
+├── templates/          # Base template, custom 404/500 pages
 ├── static/css/         # Main stylesheet
 ├── build.sh            # Render build script
 ├── render.yaml         # Render Blueprint
+├── DEPLOY.md           # Step-by-step Render deployment guide
 ├── requirements.txt
 ├── .env.example
 └── ROADMAP.md
@@ -80,7 +87,7 @@ python manage.py createsuperuser
 
 | URL | Page |
 |-----|------|
-| `/` | Landing page: overview, allowed topics, planned modules, sub-brand links |
+| `/` | Landing page: overview, allowed topics, live modules, sub-brand links |
 | `/about/` | About Cyborgist and the community content rules |
 | `/carender/` | Carender sub-brand page |
 | `/caromputer/` | Caromputer sub-brand page |
@@ -147,14 +154,14 @@ The `feed` app provides a minimal public feed for short text posts and optional 
 
 - `Post` belongs to `accounts.User` (`related_name="posts"`), defaults to the `general` category, orders newest first, and uses `ImageField(upload_to="posts/%Y/%m/")` for optional images.
 - Allowed categories live in `feed/constants.py` as `POST_CATEGORIES`: Art, Science, Technology, Sports, Philosophy, Personal Development, and General. The same choices are enforced by the model field, and the create form rejects any other value.
-- `Like` is unique per user and post via the database constraint `unique_like_per_user_post`. Feed and detail views annotate like counts (`Count("likes")`) and `select_related("author")` to avoid N+1 queries; like state for the signed-in viewer is fetched in one extra query per page.
+- `Like` is unique per user and post via the database constraint `unique_like_per_user_post`. Feed and detail views annotate like counts (`Count("likes")`) and `select_related("author")` to avoid N+1 queries; like state for the signed-in viewer is fetched in one extra query per page. A like create is wrapped in `transaction.atomic()`; if a concurrent request inserts the same like first, the `IntegrityError` is treated as "already liked" and the request redirects normally instead of returning a 500.
 - `feed/constants.py` also holds a small tuple of banned adult/sexual/nude terms and a helper. `PostForm.clean_body()` rejects matching text (case-insensitive, whole words/phrases) with "This content is not allowed on Cyborgist." This is a lightweight soft guardrail, not full moderation.
-- The create page repeats the rule: no adult/sexual/nude content, and lists the six allowed topics. Images are not scanned automatically; the form tells members that forbidden imagery will be removed.
+- The create page repeats the rule: no adult/sexual/nude content, and lists the six allowed topics. Images are not scanned automatically; the form tells members that forbidden imagery will be removed. Optional images larger than 5 MB are rejected with a friendly validation message.
 - The old `feed:placeholder` URL name is kept as an alias for `/feed/` so links shipped with earlier-phase core and courses pages keep working without editing those apps.
 
 ### Media files
 
-`MEDIA_URL = "/media/"` and `MEDIA_ROOT = BASE_DIR / "media"`; in local development (`DEBUG=True`) Django serves uploaded files from `/media/`, and `media/` is git-ignored. On Render the web disk is ephemeral: uploaded images will **not** persist across redeploys or restarts. That is expected for this demo; durable cloud storage (for example S3) is planned for Phase C5.
+`MEDIA_URL = "/media/"` and `MEDIA_ROOT = BASE_DIR / "media"`; in local development (`DEBUG=True`) Django serves uploaded files from `/media/`, and `media/` is git-ignored. On Render the web disk is ephemeral: uploaded images will **not** persist across redeploys or restarts. That is expected for this demo; durable cloud storage (for example S3) is future work after the first online version.
 
 ## Courses (Phase C3)
 
@@ -179,9 +186,9 @@ The `courses` app provides a working courses MVP: any signed-in member can creat
 - Categories reuse the feed's list: `courses/constants.py` re-exports `COURSE_CATEGORIES = POST_CATEGORIES` from `feed.constants`, so the choices stay identical (Art, Science, Technology, Sports, Philosophy, Personal Development, and the `general` fallback).
 - `Lesson` belongs to a `Course` (`related_name="lessons"`), stores `title`, `body`, `order` (ascending, then `id`), optional `video_url`, and timestamps.
 - The same banned-content matcher from `feed.constants` is applied at form level to `Course.title`, `Course.description`, `Lesson.title`, and `Lesson.body`. Create/edit pages repeat the rule reminder: "No adult/sexual/nude content. Topics: Art, Science, Technology, Sports, Philosophy, Personal Development."
-- Video links are embedded in an `<iframe>` only for allowlisted hosts (`youtube.com`, `youtu.be`, `vimeo.com`, including common `www.` subdomains). Common watch/short links are converted to embed player URLs. Every other URL is rendered as a plain link with `target="_blank"` and `rel="noopener noreferrer"`; arbitrary URLs are never auto-embedded. There are no video uploads in this phase.
+- Video links are embedded in an `<iframe>` only for allowlisted hosts (`youtube.com`, `youtube-nocookie.com`, `youtu.be`, `vimeo.com`, `player.vimeo.com`, including common subdomains). Common watch/short/embed links are converted to privacy-friendly embed player URLs (for example `youtube-nocookie.com/embed/<id>` and `player.vimeo.com/video/<id>`). Embeds use `loading="lazy"` and `allowfullscreen`. Every other URL is rendered as a plain link with `target="_blank"` and `rel="noopener noreferrer"`; arbitrary URLs are never auto-embedded. There are no video uploads in this phase.
 - The old `courses:placeholder` URL name is kept as an alias for `/courses/` so links shipped with earlier-phase pages keep working without editing those apps.
-- Course cover images are stored under the same local `media/` directory as post images and share the ephemeral Render disk caveat above until Phase C5 adds cloud storage.
+- Course cover images are stored under the same local `media/` directory as post images, are limited to 5 MB with a friendly validation message, and share the ephemeral Render disk caveat above until a cloud storage backend is added in a future phase.
 
 ## Sub-brands (Phase C4)
 
@@ -194,7 +201,7 @@ Settings are read from environment variables. See [.env.example](.env.example) f
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `DJANGO_DEBUG` | `True` | Set to `False` in production |
-| `DJANGO_SECRET_KEY` | insecure dev key | Required when `DJANGO_DEBUG=False` |
+| `DJANGO_SECRET_KEY` | insecure dev key | Required when `DJANGO_DEBUG=False`; must be set to a secret value |
 | `DJANGO_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Comma-separated hostnames |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | empty | Comma-separated origins, e.g. `https://example.com` |
 | `DJANGO_SECURE_SSL_REDIRECT` | `True` when `DEBUG=False` | Redirect HTTP to HTTPS |
@@ -202,7 +209,7 @@ Settings are read from environment variables. See [.env.example](.env.example) f
 | `DJANGO_CSRF_COOKIE_SECURE` | `True` when `DEBUG=False` | Send CSRF cookie over HTTPS only |
 | `RENDER_EXTERNAL_HOSTNAME` | set by Render | Added to `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` automatically |
 
-When `DJANGO_DEBUG=False`, the app refuses to start with the insecure development secret key.
+When `DJANGO_DEBUG=False` the app refuses to start without a non-default `DJANGO_SECRET_KEY`, enables HTTPS redirect, secure cookies, and one-year HSTS (`SECURE_HSTS_SECONDS = 31536000`, include subdomains, preload), and trusts Render's `X-Forwarded-Proto: https` header via `SECURE_PROXY_SSL_HEADER`. `manage.py check --deploy` passes with `DEBUG=False` and a strong secret.
 
 ## Running tests
 
@@ -210,18 +217,27 @@ When `DJANGO_DEBUG=False`, the app refuses to start with the insecure developmen
 python manage.py test
 ```
 
-Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, the Phase C4 sub-brand pages (200 responses, brand names, "Coming soon" badge, one-line description, "Backed by Cyborgist" footer, link back to `/`) and landing sub-brand cards (both names, descriptions, "Explore" links), the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, author-only POST deletion, like toggling, unique likes across users, redirect safety, and navigation smoke tests, and the Phase C3 courses MVP: slug generation/collisions/stability, Course and Lesson models and ordering, published-only listing and pagination, published/unpublished course and lesson visibility, author/superuser management permissions, create/edit/delete flows with POST-only and `403`/`405` handling, form validation (categories, length limits, banned text in course and lesson fields), PNG cover uploads, video embed host allowlist versus plain links, the `courses:placeholder` alias, and navigation active states. The suite has 266 tests; run it with the command above.
+Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, the Phase C4 sub-brand pages (200 responses, brand names, "Coming soon" badge, one-line description, "Backed by Cyborgist" footer, link back to `/`) and landing sub-brand cards (both names, descriptions, "Explore" links), the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, 5 MB image rejection, author-only POST deletion, like toggling, like race safety (double POST / unique constraint conflict), unique likes across users, redirect safety, and navigation smoke tests, the Phase C3 courses MVP: slug generation/collisions/stability, Course and Lesson models and ordering, published-only listing and pagination, published/unpublished course and lesson visibility, author/superuser management permissions, create/edit/delete flows with POST-only and `403`/`405` handling, form validation (categories, length limits, banned text in course and lesson fields), PNG cover uploads, 5 MB cover rejection, video embed host allowlist (including `youtube-nocookie.com` and `player.vimeo.com`) versus plain links, lazy/fullscreen iframe attributes, the `courses:placeholder` alias, and navigation active states, plus the Phase C5 custom 404/500 pages, the `check --deploy` clean run, and the placeholder profile/landing text updates. The suite has 277 tests; run it with the command above.
 
 ## Deploying to Render
 
-The repository includes a Render Blueprint (`render.yaml`) and `build.sh`:
+Follow [DEPLOY.md](DEPLOY.md) for the human step-by-step guide. In short, the repository includes a Render Blueprint (`render.yaml`) and `build.sh`:
 
-1. In Render, choose **New → Blueprint** and select this repository.
-2. Render reads `render.yaml`, creates the web service, generates `DJANGO_SECRET_KEY`, and sets `DJANGO_DEBUG=False`.
-3. The build runs `pip install -r requirements.txt`, `collectstatic`, and `migrate`; the service starts with `gunicorn cyborgist.wsgi:application`.
+1. In Render, choose **New + → Blueprint** and select **only** the `Michaeldjangoer/Cyborgist-Platform` repository. This creates a brand-new free web service named `cyborgist`; do not edit any existing Render service.
+2. Render reads `render.yaml`, creates the web service, generates `DJANGO_SECRET_KEY`, sets `DJANGO_DEBUG=False`, and supplies `DJANGO_ALLOWED_HOSTS` from the service's own `RENDER_EXTERNAL_HOSTNAME`.
+3. The build runs `pip install -r requirements.txt`, `collectstatic --no-input`, and `migrate --no-input`; the service starts with `gunicorn cyborgist.wsgi:application`.
 4. `RENDER_EXTERNAL_HOSTNAME` is detected automatically for `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS`.
+5. After the first deploy, the expected URL is <https://cyborgist.onrender.com>; replace the placeholder in [Live Demo](#live-demo) with the real URL.
 
-SQLite is fine for the first demo, but Render's free instances have ephemeral disk, so the database resets on redeploy. Uploaded post images and course cover images under `media/` have the same limitation and disappear on redeploy. Moving to a managed Postgres database and persistent/cloud media storage is a deployment-phase task (Phase C5) and does not require changes to application code.
+SQLite is fine for the first demo, but Render's free instances have ephemeral disk, so the database resets on redeploy. Uploaded post images and course cover images under `media/` have the same limitation and disappear on redeploy. Moving to a managed Postgres database and persistent/cloud media storage is future work after the first online version and does not require changes to application code.
+
+## Known Limitations
+
+- **Ephemeral media and data:** on Render's free tier, uploaded post images, course covers, and the SQLite database live on an ephemeral filesystem. They reset on every redeploy or restart. This is expected for the demo, not a bug.
+- **Soft moderation only:** the banned-content matcher in `feed/constants.py` is a lightweight word/phrase guardrail. It is not full moderation, and uploaded images are not scanned automatically.
+- **No payments:** courses are free to view; there is no checkout, enrollment, or instructor payout flow.
+- **No email:** there is no email verification, password reset email, or notification email. Accounts use username/email plus password only.
+- **Not included yet:** comments, follows, search, notifications, instructor roles, and real cloud media storage are planned for later phases (see [ROADMAP.md](ROADMAP.md)).
 
 ## Content rules
 
@@ -231,4 +247,4 @@ SQLite is fine for the first demo, but Render's free instances have ephemeral di
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md) for phases C0–C5 and the later phases.
+See [ROADMAP.md](ROADMAP.md) for phases C0–C5 (complete) and the later phases.
