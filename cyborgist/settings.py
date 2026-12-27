@@ -159,12 +159,18 @@ USE_I18N = True
 USE_TZ = True
 
 # ---------------------------------------------------------------------------
-# Static files
+# Static and media files
 # ---------------------------------------------------------------------------
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]
+
+# User-uploaded post images. Locally these are served by Django in DEBUG;
+# on Render the disk is ephemeral, so images do not survive redeploys until
+# cloud storage is added in Phase C5.
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"
 
 # WhiteNoise serves collected static files in production (Render has no
 # separate web server for static assets) and compresses them ahead of time.

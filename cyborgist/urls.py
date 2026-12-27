@@ -2,6 +2,8 @@
 
 Each feature app owns its own URLs and is mounted here.
 """
+from django.conf import settings
+from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
@@ -12,3 +14,8 @@ urlpatterns = [
     path("courses/", include("courses.urls")),
     path("", include("core.urls")),
 ]
+
+# Serve uploaded media locally during development only. Render's disk is
+# ephemeral; persistent media storage is a Phase C5 task.
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
