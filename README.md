@@ -2,7 +2,7 @@
 
 Cyborgist is an educational social platform focused on six topics: **Art, Science, Technology, Sports, Philosophy, and Personal Development**. Adult content, pornography, and any sexual or nude imagery are not allowed.
 
-This repository holds the modular Django foundation for the project (Phases C0, C1, C2, and C3). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
+This repository holds the modular Django foundation for the project (Phases C0, C1, C2, C3, and C4). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
 
 ## Status
 
@@ -12,7 +12,7 @@ This repository holds the modular Django foundation for the project (Phases C0, 
 | C1 | Auth & basic profile | Done — sign-up, login/logout, own and public profiles, profile editing |
 | C2 | Core feed | Done — posts, optional images, pagination, likes, and content guardrails |
 | C3 | Courses (MVP) | Done - courses, ordered lessons, cover images, video embeds, and content guardrails |
-| C4 | Sub-brands | Placeholder pages for Carender and Caromputer are in place |
+| C4 | Sub-brands | Done - polished Carender and Caromputer pages with a "Backed by Cyborgist" footer, plus sub-brand cards on the landing page |
 | C5 | Polish + deploy | Planned |
 
 ## Tech stack
@@ -29,7 +29,7 @@ This repository holds the modular Django foundation for the project (Phases C0, 
 ```text
 .
 ├── cyborgist/          # Project settings, root URLs, WSGI/ASGI entry points
-├── core/               # Landing page, about/rules page, sub-brand placeholders
+├── core/               # Landing page, about/rules page, sub-brand pages
 ├── accounts/           # Custom user/profile models, auth forms & views, profile pages
 ├── feed/               # Core feed: Post/Like models, views, forms, templates, guardrails
 ├── courses/            # Courses MVP: Course/Lesson models, views, forms, templates, guardrails
@@ -44,7 +44,7 @@ This repository holds the modular Django foundation for the project (Phases C0, 
 
 Each feature lives in its own Django app with its own models, views, URLs, templates, and tests. New phases (follows, comments, search, and so on) should be added as new apps and mounted in `INSTALLED_APPS` and `cyborgist/urls.py` without changing the core.
 
-Carender and Caromputer are sub-brands with placeholder pages only. Their codebases are separate and must not be merged into this repository.
+Carender and Caromputer are sub-brands with polished placeholder pages only. Their codebases are separate and must not be merged into this repository.
 
 ## Getting started
 
@@ -82,8 +82,8 @@ python manage.py createsuperuser
 |-----|------|
 | `/` | Landing page: overview, allowed topics, planned modules, sub-brand links |
 | `/about/` | About Cyborgist and the community content rules |
-| `/carender/` | Carender sub-brand placeholder |
-| `/caromputer/` | Caromputer sub-brand placeholder |
+| `/carender/` | Carender sub-brand page |
+| `/caromputer/` | Caromputer sub-brand page |
 | `/feed/` | Public feed of the latest posts (20 per page) |
 | `/feed/new/` | Create a post (login required) |
 | `/feed/<int:pk>/` | Post detail |
@@ -183,6 +183,10 @@ The `courses` app provides a working courses MVP: any signed-in member can creat
 - The old `courses:placeholder` URL name is kept as an alias for `/courses/` so links shipped with earlier-phase pages keep working without editing those apps.
 - Course cover images are stored under the same local `media/` directory as post images and share the ephemeral Render disk caveat above until Phase C5 adds cloud storage.
 
+## Sub-brands (Phase C4)
+
+The Carender (`/carender/`) and Caromputer (`/caromputer/`) placeholder pages have been polished in place: each has a "Coming soon" badge beside its name, a short non-committal introduction, and a "Backed by Cyborgist" footer with a link back to `/`. The landing page now presents both sub-brands as side-by-side cards with a one-line description and an "Explore" link. Carender and Caromputer remain separate projects; only these placeholder pages and links belong in this repository.
+
 ## Configuration
 
 Settings are read from environment variables. See [.env.example](.env.example) for a template. The project does not load `.env` files itself; export the variables in your shell or set them in the hosting dashboard.
@@ -206,7 +210,7 @@ When `DJANGO_DEBUG=False`, the app refuses to start with the insecure developmen
 python manage.py test
 ```
 
-Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, both sub-brand placeholders, the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, author-only POST deletion, like toggling, unique likes across users, redirect safety, and navigation smoke tests, and the Phase C3 courses MVP: slug generation/collisions/stability, Course and Lesson models and ordering, published-only listing and pagination, published/unpublished course and lesson visibility, author/superuser management permissions, create/edit/delete flows with POST-only and `403`/`405` handling, form validation (categories, length limits, banned text in course and lesson fields), PNG cover uploads, video embed host allowlist versus plain links, the `courses:placeholder` alias, and navigation active states. The suite has 256 tests; run it with the command above.
+Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, the Phase C4 sub-brand pages (200 responses, brand names, "Coming soon" badge, one-line description, "Backed by Cyborgist" footer, link back to `/`) and landing sub-brand cards (both names, descriptions, "Explore" links), the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, author-only POST deletion, like toggling, unique likes across users, redirect safety, and navigation smoke tests, and the Phase C3 courses MVP: slug generation/collisions/stability, Course and Lesson models and ordering, published-only listing and pagination, published/unpublished course and lesson visibility, author/superuser management permissions, create/edit/delete flows with POST-only and `403`/`405` handling, form validation (categories, length limits, banned text in course and lesson fields), PNG cover uploads, video embed host allowlist versus plain links, the `courses:placeholder` alias, and navigation active states. The suite has 266 tests; run it with the command above.
 
 ## Deploying to Render
 
@@ -223,7 +227,7 @@ SQLite is fine for the first demo, but Render's free instances have ephemeral di
 
 - **Allowed topics:** Art, Science, Technology, Sports, Philosophy, Personal Development.
 - **Forbidden:** adult content, pornography, and any sexual or nude imagery, along with any feature that promotes or distributes them.
-- **Sub-brands:** Carender and Caromputer are separate projects; only links and placeholder pages belong here.
+- **Sub-brands:** Carender and Caromputer are separate projects; only links and polished placeholder pages belong here.
 
 ## Roadmap
 
