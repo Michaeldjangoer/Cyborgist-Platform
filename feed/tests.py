@@ -3,6 +3,7 @@ import shutil
 import tempfile
 from datetime import timedelta
 from io import BytesIO
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -20,6 +21,7 @@ from .constants import (
     POST_CATEGORIES,
     contains_forbidden_content,
 )
+from .forms import IMAGE_TOO_LARGE_ERROR, MAX_IMAGE_SIZE_BYTES
 from .models import Like, Post
 
 User = get_user_model()
@@ -42,6 +44,13 @@ def make_png(name="tiny.png"):
     buffer = BytesIO()
     Image.new("RGB", (4, 4), (15, 107, 92)).save(buffer, format="PNG")
     return SimpleUploadedFile(name, buffer.getvalue(), content_type="image/png")
+
+
+def make_oversized_png(name="huge.png"):
+    buffer = BytesIO()
+    Image.new("RGB", (4, 4), (15, 107, 92)).save(buffer, format="PNG")
+    data = buffer.getvalue() + b"\0" * (MAX_IMAGE_SIZE_BYTES + 1)
+    return SimpleUploadedFile(name, data, content_type="image/png")
 
 
 class FeedConstantsTests(SimpleTestCase):
@@ -557,6 +566,25 @@ class ImageUploadTests(TestCase):
         self.assertEqual(Post.objects.count(), 0)
         self.assertEqual(self._media_files(), before)
 
+    def test_uploaded_image_larger_than_five_megabytes_is_rejected(self):
+        before = self._media_files()
+
+        response = self.client.post(
+            self.url,
+            {
+                "body": "A post with an oversized image.",
+                "category": "art",
+                "image": make_oversized_png("huge.png"),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context["form"].errors["image"], [IMAGE_TOO_LARGE_ERROR]
+        )
+        self.assertEqual(Post.objects.count(), 0)
+        self.assertEqual(self._media_files(), before)
+
 
 class PostDeleteTests(TestCase):
     def setUp(self):
@@ -711,6 +739,27 @@ class LikeToggleTests(TestCase):
 
         self.assertEqual(response.status_code, 404)
         self.assertEqual(Like.objects.count(), 0)
+
+    def test_like_create_race_is_treated_as_already_liked(self):
+        self.client.force_login(self.other)
+        Like.objects.create(post=self.post, user=self.other)
+
+        class NoExistingLike:
+            def first(self):
+                return None
+
+        # Simulate a concurrent request inserting the like after the view's
+        # initial lookup but before its create call.
+        with patch(
+            "feed.views.Like.objects.filter", return_value=NoExistingLike()
+        ):
+            response = self.client.post(self.url, {"next": self.detail_url})
+
+        self.assertRedirects(response, self.detail_url)
+        self.assertEqual(
+            Like.objects.filter(post=self.post, user=self.other).count(), 1
+        )
+        self.assertEqual(Like.objects.filter(post=self.post).count(), 1)
 
 
 class FeedNavigationTests(TestCase):

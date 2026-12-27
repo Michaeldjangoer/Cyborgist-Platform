@@ -20,6 +20,7 @@ from .constants import (
     FORBIDDEN_CONTENT_ERROR,
     contains_forbidden_content,
 )
+from .forms import IMAGE_TOO_LARGE_ERROR, MAX_IMAGE_SIZE_BYTES
 from .models import Course, Lesson
 from .video import get_video_embed
 
@@ -63,6 +64,13 @@ def make_png(name="cover.png"):
     buffer = BytesIO()
     Image.new("RGB", (4, 4), (15, 107, 92)).save(buffer, format="PNG")
     return SimpleUploadedFile(name, buffer.getvalue(), content_type="image/png")
+
+
+def make_oversized_png(name="huge-cover.png"):
+    buffer = BytesIO()
+    Image.new("RGB", (4, 4), (15, 107, 92)).save(buffer, format="PNG")
+    data = buffer.getvalue() + b"\0" * (MAX_IMAGE_SIZE_BYTES + 1)
+    return SimpleUploadedFile(name, data, content_type="image/png")
 
 
 class CourseConstantsTests(SimpleTestCase):
@@ -855,6 +863,26 @@ class CourseCreateTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn("cover_image", response.context["form"].errors)
+        self.assertEqual(Course.objects.count(), 0)
+
+    def test_cover_image_larger_than_five_megabytes_is_rejected(self):
+        self.client.force_login(self.author)
+
+        response = self.client.post(
+            self.url,
+            {
+                "title": "Oversized Cover",
+                "description": "A course with an oversized cover image.",
+                "category": "art",
+                "cover_image": make_oversized_png("huge-cover.png"),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context["form"].errors["cover_image"],
+            [IMAGE_TOO_LARGE_ERROR],
+        )
         self.assertEqual(Course.objects.count(), 0)
 
 
@@ -1796,6 +1824,24 @@ class VideoHelperTests(SimpleTestCase):
         self.assertIsNotNone(embed)
         self.assertEqual(embed["src"], "https://player.vimeo.com/video/76979871")
 
+    def test_youtube_nocookie_embed_url_is_embedded(self):
+        embed = get_video_embed(
+            "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"
+        )
+
+        self.assertIsNotNone(embed)
+        self.assertEqual(
+            embed["src"], "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"
+        )
+        self.assertEqual(embed["host"], "youtube-nocookie.com")
+
+    def test_player_vimeo_url_is_embedded(self):
+        embed = get_video_embed("https://player.vimeo.com/video/76979871")
+
+        self.assertIsNotNone(embed)
+        self.assertEqual(embed["src"], "https://player.vimeo.com/video/76979871")
+        self.assertEqual(embed["host"], "player.vimeo.com")
+
     def test_arbitrary_url_is_not_embedded(self):
         self.assertIsNone(get_video_embed("https://evil.example/watch"))
 
@@ -1866,6 +1912,43 @@ class LessonVideoRenderTests(TestCase):
         self.assertContains(
             response, 'src="https://player.vimeo.com/video/76979871"'
         )
+
+    def test_youtube_nocookie_url_renders_iframe(self):
+        lesson = self.make_video_lesson(
+            "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"
+        )
+
+        response = self.lesson_response(lesson)
+
+        self.assertContains(response, "<iframe")
+        self.assertContains(
+            response,
+            'src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"',
+        )
+        self.assertNotContains(response, "Watch the video")
+
+    def test_player_vimeo_url_renders_iframe(self):
+        lesson = self.make_video_lesson(
+            "https://player.vimeo.com/video/76979871"
+        )
+
+        response = self.lesson_response(lesson)
+
+        self.assertContains(response, "<iframe")
+        self.assertContains(
+            response, 'src="https://player.vimeo.com/video/76979871"'
+        )
+        self.assertNotContains(response, "Watch the video")
+
+    def test_video_iframes_are_lazy_and_allow_fullscreen(self):
+        lesson = self.make_video_lesson(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        )
+
+        response = self.lesson_response(lesson)
+
+        self.assertContains(response, 'loading="lazy"')
+        self.assertContains(response, "allowfullscreen")
 
     def test_arbitrary_url_renders_plain_link_without_iframe(self):
         lesson = self.make_video_lesson("https://evil.example/watch")

@@ -1,4 +1,11 @@
-from django.test import SimpleTestCase
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from django.conf import settings
+from django.template.loader import render_to_string
+from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 
 
@@ -143,3 +150,56 @@ class SubBrandPageTests(SimpleTestCase):
                     "A Cyborgist sub-brand. More details coming soon.",
                 )
                 self.assertContains(response, "Backed by Cyborgist")
+
+
+class ErrorPageTests(SimpleTestCase):
+    @override_settings(DEBUG=False, ALLOWED_HOSTS=["testserver"])
+    def test_custom_404_page_returns_404_with_friendly_content_and_home_link(self):
+        response = self.client.get("/this-page-does-not-exist/")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertTemplateUsed(response, "404.html")
+        self.assertContains(response, "Page not found", status_code=404)
+        self.assertContains(
+            response,
+            '<a class="button button-primary" href="/">Back to home</a>',
+            html=True,
+            status_code=404,
+        )
+
+    def test_custom_500_template_renders_friendly_content_and_home_link(self):
+        html = render_to_string("500.html")
+
+        self.assertIn("Something went wrong", html)
+        self.assertIn(
+            '<a class="button button-primary" href="/">Back to home</a>', html
+        )
+
+
+class DeployCheckTests(SimpleTestCase):
+    def test_deploy_check_is_clean_with_debug_false(self):
+        env = os.environ.copy()
+        env["DJANGO_DEBUG"] = "False"
+        env["DJANGO_SECRET_KEY"] = (
+            "deploy-check-only-secret-0123456789-"
+            "abcdefghijklmnopqrstuvwxyz-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        )
+        env.pop("RENDER_EXTERNAL_HOSTNAME", None)
+
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(Path(settings.BASE_DIR) / "manage.py"),
+                "check",
+                "--deploy",
+            ],
+            cwd=settings.BASE_DIR,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, 0, output)
+        self.assertIn("System check identified no issues", output)
