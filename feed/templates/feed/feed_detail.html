@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}Post by {{ post.author.username }} — Cyborgist{% endblock %}
+{% block meta_description %}A Cyborgist community post by {{ post.author.username }}.{% endblock %}
+
+{% block content %}
+<section class="page-hero">
+  <div class="container narrow">
+    <p class="eyebrow">Feed</p>
+    <h1 class="page-title">Post</h1>
+    <p class="page-lead">A single post from the Cyborgist community.</p>
+  </div>
+</section>
+
+<section class="section section-tight">
+  <div class="container narrow">
+    {% include "feed/_post_card.html" with show_delete=True %}
+
+    <div class="detail-back">
+      <a class="button button-secondary" href="{% url 'feed:list' %}">Back to feed</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

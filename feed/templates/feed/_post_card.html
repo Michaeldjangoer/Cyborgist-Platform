@@ -1,0 +1,33 @@
+<article class="post-card">
+  <header class="post-meta">
+    <a class="post-author" href="{% url 'accounts:profile_public' post.author.username %}">{{ post.author.username }}</a>
+    <span class="post-category">{{ post.get_category_display }}</span>
+    <time class="post-date" datetime="{{ post.created_at|date:'c' }}">{{ post.created_at|date:"F j, Y, g:i a" }}</time>
+  </header>
+
+  <p class="post-body">{{ post.body }}</p>
+
+  {% if post.image %}
+  <img class="post-image" src="{{ post.image.url }}" alt="Image attached to post by {{ post.author.username }}" loading="lazy">
+  {% endif %}
+
+  <footer class="post-actions">
+    <form class="like-form" method="post" action="{% url 'feed:like_toggle' post.pk %}">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <button class="button button-secondary button-small" type="submit" aria-label="{% if post.pk in liked_post_ids %}Unlike{% else %}Like{% endif %} post by {{ post.author.username }}">{% if post.pk in liked_post_ids %}Unlike{% else %}Like{% endif %}</button>
+    </form>
+    <span class="like-count">{{ post.like_count }} {% if post.like_count == 1 %}like{% else %}likes{% endif %}</span>
+
+    {% if show_detail %}
+    <a class="post-link" href="{% url 'feed:detail' post.pk %}">View post</a>
+    {% endif %}
+
+    {% if show_delete and user.is_authenticated and user.pk == post.author.pk %}
+    <form class="post-delete-form" method="post" action="{% url 'feed:delete' post.pk %}">
+      {% csrf_token %}
+      <button class="button button-secondary button-small button-danger" type="submit">Delete post</button>
+    </form>
+    {% endif %}
+  </footer>
+</article>

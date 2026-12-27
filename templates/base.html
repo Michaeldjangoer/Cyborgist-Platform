@@ -21,7 +21,7 @@
       {% with view=request.resolver_match.view_name %}
       <nav class="site-nav" aria-label="Primary">
         <a class="nav-link{% if view == 'core:home' %} is-active{% endif %}" href="{% url 'core:home' %}"{% if view == 'core:home' %} aria-current="page"{% endif %}>Home</a>
-        <a class="nav-link{% if view == 'feed:placeholder' %} is-active{% endif %}" href="{% url 'feed:placeholder' %}"{% if view == 'feed:placeholder' %} aria-current="page"{% endif %}>Feed</a>
+        <a class="nav-link{% if view == 'feed:list' or view == 'feed:create' or view == 'feed:detail' %} is-active{% endif %}" href="{% url 'feed:list' %}"{% if view == 'feed:list' or view == 'feed:create' or view == 'feed:detail' %} aria-current="page"{% endif %}>Feed</a>
         <a class="nav-link{% if view == 'courses:placeholder' %} is-active{% endif %}" href="{% url 'courses:placeholder' %}"{% if view == 'courses:placeholder' %} aria-current="page"{% endif %}>Courses</a>
         <a class="nav-link{% if view == 'core:about' %} is-active{% endif %}" href="{% url 'core:about' %}"{% if view == 'core:about' %} aria-current="page"{% endif %}>About &amp; Rules</a>
 
@@ -66,7 +66,7 @@
           <h2 class="footer-heading">Platform</h2>
           <ul class="footer-links">
             <li><a href="{% url 'core:home' %}">Home</a></li>
-            <li><a href="{% url 'feed:placeholder' %}">Feed</a></li>
+            <li><a href="{% url 'feed:list' %}">Feed</a></li>
             <li><a href="{% url 'courses:placeholder' %}">Courses</a></li>
             <li><a href="{% url 'core:about' %}">About &amp; Rules</a></li>
           </ul>

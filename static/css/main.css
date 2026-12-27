@@ -812,6 +812,7 @@ a:hover {
 }
 
 .form-field input,
+.form-field select,
 .form-field textarea {
   width: 100%;
   padding: 0.72rem 0.85rem;
@@ -830,6 +831,7 @@ a:hover {
 }
 
 .form-field input:focus,
+.form-field select:focus,
 .form-field textarea:focus {
   outline: none;
   border-color: var(--accent);
@@ -1014,6 +1016,212 @@ a:hover {
   margin-top: 1.5rem;
 }
 
+/* Feed ------------------------------------------------------------------ */
+
+.feed-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.25rem 2rem;
+}
+
+.feed-header > div {
+  flex: 1 1 18rem;
+}
+
+.feed-list {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.post-card {
+  padding: clamp(1.25rem, 3.5vw, 1.9rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 24px 60px -48px rgba(16, 24, 29, 0.35);
+}
+
+.post-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.8rem;
+  margin-bottom: 1rem;
+}
+
+.post-author {
+  font-size: 0.98rem;
+  font-weight: 700;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.post-author:hover {
+  text-decoration: underline;
+}
+
+.post-category {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.post-date {
+  margin-left: auto;
+  color: var(--ink-faint);
+  font-size: 0.82rem;
+}
+
+.post-body {
+  margin: 0;
+  color: var(--ink);
+  font-size: 1.02rem;
+  line-height: 1.7;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.post-image {
+  width: auto;
+  max-width: 100%;
+  max-height: 34rem;
+  height: auto;
+  margin-top: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-alt);
+  object-fit: contain;
+}
+
+.post-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem 0.9rem;
+  margin-top: 1.35rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.like-form,
+.post-delete-form {
+  display: inline-flex;
+  margin: 0;
+}
+
+.like-count {
+  color: var(--ink-soft);
+  font-size: 0.86rem;
+  font-weight: 500;
+}
+
+.post-link {
+  margin-left: auto;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.post-link:hover {
+  text-decoration: underline;
+}
+
+.button-small {
+  padding: 0.5rem 0.95rem;
+  font-size: 0.84rem;
+}
+
+.button-danger {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+  color: #7a2e1d;
+}
+
+.button-danger:hover {
+  border-color: #b42318;
+  background: #f9e1dc;
+  color: #7a2e1d;
+}
+
+.feed-rule {
+  margin: 0 0 0.25rem;
+}
+
+.feed-rule strong {
+  font-weight: 700;
+}
+
+.feed-form-card {
+  margin-top: 1.25rem;
+}
+
+.detail-back {
+  margin-top: 1.5rem;
+}
+
+.empty-state {
+  display: grid;
+  justify-items: center;
+  gap: 1rem;
+  padding: clamp(2.25rem, 6vw, 3.5rem) clamp(1.25rem, 4vw, 2rem);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.55);
+  text-align: center;
+}
+
+.empty-text {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 1.05rem;
+}
+
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+
+.pagination-link {
+  display: inline-flex;
+  padding: 0.45rem 0.95rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.pagination-link.is-disabled {
+  color: var(--ink-faint);
+  opacity: 0.65;
+}
+
+.pagination-status {
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  letter-spacing: 0.04em;
+}
+
+.post-delete-form .button-danger {
+  border-color: var(--warning-border);
+}
+
 /* Footer ---------------------------------------------------------------- */
 
 .site-footer {
@@ -1136,6 +1344,15 @@ a:hover {
   .profile-meta-item {
     grid-template-columns: 1fr;
     gap: 0.15rem;
+  }
+
+  .post-date {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .post-link {
+    margin-left: 0;
   }
 }
 

@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+
+{% block title %}Delete post — Cyborgist{% endblock %}
+
+{% block content %}
+<section class="page-hero">
+  <div class="container narrow">
+    <p class="eyebrow">Feed</p>
+    <h1 class="page-title">Delete post</h1>
+    <p class="page-lead">This action cannot be undone.</p>
+  </div>
+</section>
+
+<section class="section section-tight">
+  <div class="container narrow">
+    <div class="form-card">
+      <p>Delete the post by <strong>{{ post.author.username }}</strong>?</p>
+      <p class="muted">&ldquo;{{ post.body|truncatechars:120 }}&rdquo;</p>
+      <form method="post" action="{% url 'feed:delete' post.pk %}">
+        {% csrf_token %}
+        <div class="form-actions">
+          <button class="button button-danger" type="submit">Delete post</button>
+          <a class="button button-secondary" href="{% url 'feed:detail' post.pk %}">Cancel</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}
