@@ -4,6 +4,8 @@ from django.template.defaultfilters import date as date_filter
 from django.test import TestCase
 from django.urls import reverse
 
+from social.models import Follow
+
 from .models import Profile
 
 User = get_user_model()
@@ -536,3 +538,118 @@ class NavigationTests(TestCase):
         self.assertNotContains(response, f'href="{reverse("accounts:login")}"')
         for name in self.existing_links:
             self.assertContains(response, reverse(name))
+
+
+class SocialProfileIntegrationTests(TestCase):
+    def setUp(self):
+        self.grace = User.objects.create_user(
+            username="grace", email="grace@example.com", password=PASSWORD
+        )
+        self.ada = User.objects.create_user(
+            username="ada", email="ada@example.com", password=PASSWORD
+        )
+        self.linus = User.objects.create_user(
+            username="linus", email="linus@example.com", password=PASSWORD
+        )
+        self.profile_url = reverse("accounts:profile_public", args=["grace"])
+        self.toggle_url = reverse("social:follow_toggle", args=["grace"])
+
+    def test_public_profile_shows_counts_linking_to_both_lists(self):
+        Follow.objects.create(follower=self.ada, following=self.grace)
+        Follow.objects.create(follower=self.linus, following=self.grace)
+        Follow.objects.create(follower=self.grace, following=self.ada)
+
+        response = self.client.get(self.profile_url)
+
+        self.assertContains(response, "2 followers")
+        self.assertContains(response, "1 following")
+        self.assertContains(
+            response,
+            f'href="{reverse("social:followers_list", args=["grace"])}"',
+        )
+        self.assertContains(
+            response,
+            f'href="{reverse("social:following_list", args=["grace"])}"',
+        )
+        self.assertContains(response, "&middot;")
+
+    def test_public_profile_hides_follow_form_for_anonymous(self):
+        response = self.client.get(self.profile_url)
+
+        self.assertContains(response, "0 followers")
+        self.assertContains(response, "0 following")
+        self.assertNotContains(response, self.toggle_url)
+        self.assertNotContains(response, "profile-follow-form")
+
+    def test_public_profile_hides_follow_form_on_own_profile(self):
+        self.client.force_login(self.grace)
+
+        response = self.client.get(self.profile_url)
+
+        self.assertNotContains(response, self.toggle_url)
+        self.assertNotContains(response, "profile-follow-form")
+        self.assertContains(response, "0 followers")
+
+    def test_logged_in_viewer_sees_follow_then_unfollow_button(self):
+        self.client.force_login(self.ada)
+
+        initial = self.client.get(self.profile_url)
+
+        self.assertContains(
+            initial, f'action="{self.toggle_url}"'
+        )
+        self.assertContains(initial, "profile-follow-form")
+        self.assertContains(initial, 'aria-label="Follow grace"')
+        self.assertContains(initial, ">Follow</button>")
+
+        self.client.post(self.toggle_url, {"next": self.profile_url})
+        after_follow = self.client.get(self.profile_url)
+
+        self.assertContains(after_follow, 'aria-label="Unfollow grace"')
+        self.assertContains(after_follow, ">Unfollow</button>")
+        self.assertContains(after_follow, "button-secondary")
+
+    def test_counts_on_public_profile_update_after_follow_and_unfollow(self):
+        self.client.force_login(self.ada)
+
+        before = self.client.get(self.profile_url)
+        self.assertContains(before, "0 followers")
+        self.assertContains(before, "0 following")
+
+        followed = self.client.post(
+            self.toggle_url, {"next": self.profile_url}, follow=True
+        )
+        self.assertRedirects(followed, self.profile_url)
+        self.assertContains(followed, "Followed grace.")
+        self.assertContains(followed, "1 follower")
+        self.assertContains(followed, "0 following")
+
+        unfollowed = self.client.post(
+            self.toggle_url, {"next": self.profile_url}, follow=True
+        )
+        self.assertRedirects(unfollowed, self.profile_url)
+        self.assertContains(unfollowed, "Unfollowed grace.")
+        self.assertContains(unfollowed, "0 followers")
+        self.assertContains(unfollowed, "0 following")
+
+    def test_own_profile_shows_counts_and_links_without_follow_button(self):
+        Follow.objects.create(follower=self.ada, following=self.linus)
+        Follow.objects.create(follower=self.grace, following=self.ada)
+        self.client.force_login(self.ada)
+
+        response = self.client.get(reverse("accounts:profile"))
+
+        self.assertContains(response, "1 follower")
+        self.assertContains(response, "1 following")
+        self.assertContains(
+            response,
+            f'href="{reverse("social:followers_list", args=["ada"])}"',
+        )
+        self.assertContains(
+            response,
+            f'href="{reverse("social:following_list", args=["ada"])}"',
+        )
+        self.assertNotContains(response, "profile-follow-form")
+        self.assertNotContains(
+            response, reverse("social:follow_toggle", args=["ada"])
+        )

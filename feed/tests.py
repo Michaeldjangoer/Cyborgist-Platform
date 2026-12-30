@@ -16,6 +16,8 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
+from social.models import Follow
+
 from .constants import (
     FORBIDDEN_CONTENT_ERROR,
     POST_CATEGORIES,
@@ -795,3 +797,166 @@ class FeedNavigationTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, "feed/feed_list.html")
+
+
+class FollowingFeedTests(TestCase):
+    def setUp(self):
+        self.viewer = make_user("ada")
+        self.followed = make_user("grace")
+        self.unfollowed = make_user("linus")
+        self.url = reverse("feed:following")
+        Follow.objects.create(follower=self.viewer, following=self.followed)
+
+    def test_anonymous_redirects_to_login(self):
+        response = self.client.get(self.url)
+
+        self.assertRedirects(
+            response, f"{reverse('accounts:login')}?next={self.url}"
+        )
+
+    def test_shows_only_followed_users_posts_newest_first(self):
+        older = make_post(self.followed, body="Older followed post")
+        base = timezone.now()
+        Post.objects.filter(pk=older.pk).update(
+            created_at=base - timedelta(minutes=10)
+        )
+        newer = make_post(self.followed, body="Newer followed post")
+        Post.objects.filter(pk=newer.pk).update(created_at=base)
+        make_post(self.viewer, body="Own post should not appear")
+        make_post(self.unfollowed, body="Unfollowed post should not appear")
+        self.client.force_login(self.viewer)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "feed/feed_following.html")
+        self.assertTemplateUsed(response, "feed/_post_card.html")
+        html = response.content.decode()
+        self.assertIn("Newer followed post", html)
+        self.assertIn("Older followed post", html)
+        self.assertLess(
+            html.index("Newer followed post"), html.index("Older followed post")
+        )
+        self.assertNotContains(response, "Own post should not appear")
+        self.assertNotContains(response, "Unfollowed post should not appear")
+        self.assertContains(response, "View post")
+        self.assertContains(
+            response,
+            reverse("accounts:profile_public", args=[self.followed.username]),
+        )
+
+    def test_empty_state_when_following_nobody_links_to_feed(self):
+        Follow.objects.all().delete()
+        self.client.force_login(self.viewer)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(
+            response, "You're not following anyone yet. Find people to follow."
+        )
+        self.assertContains(
+            response,
+            f'class="button button-primary" href="{reverse("feed:list")}">Browse the feed</a>',
+        )
+
+    def test_empty_state_when_followed_members_have_no_posts(self):
+        self.client.force_login(self.viewer)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(response, "No posts from people you follow yet.")
+        self.assertContains(response, f'href="{reverse("feed:list")}"')
+
+    def test_following_feed_is_paginated_twenty_per_page(self):
+        base = timezone.now()
+        for index in range(25):
+            post = make_post(self.followed, body=f"Following post {index:02d}")
+            Post.objects.filter(pk=post.pk).update(
+                created_at=base - timedelta(minutes=index)
+            )
+        self.client.force_login(self.viewer)
+
+        page_one = self.client.get(self.url)
+        page_two = self.client.get(f"{self.url}?page=2")
+        page_three = self.client.get(f"{self.url}?page=3")
+
+        self.assertEqual(len(page_one.context["posts"]), 20)
+        self.assertEqual(len(page_two.context["posts"]), 5)
+        self.assertContains(page_two, "Following post 24")
+        self.assertContains(page_two, "Page 2 of 2")
+        self.assertEqual(page_three.status_code, 404)
+
+    def test_query_count_does_not_grow_with_followed_authors(self):
+        def add_author(index, label):
+            author = make_user(label)
+            Follow.objects.create(follower=self.viewer, following=author)
+            make_post(author, body=f"Post by {label}")
+            return index
+
+        add_author(0, "writer0")
+        add_author(1, "writer1")
+        self.client.force_login(self.viewer)
+
+        with CaptureQueriesContext(connection) as baseline:
+            response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            "author", response.context["posts"].query.select_related
+        )
+
+        for index in range(2, 8):
+            add_author(index, f"writer{index}")
+
+        with CaptureQueriesContext(connection) as expanded:
+            response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(expanded), len(baseline))
+        self.assertLessEqual(len(expanded), 10)
+
+
+class FeedTabTests(TestCase):
+    def setUp(self):
+        self.user = make_user("ada")
+        self.feed_url = reverse("feed:list")
+        self.following_url = reverse("feed:following")
+
+    def test_anonymous_feed_shows_all_tab_without_following_tab(self):
+        response = self.client.get(self.feed_url)
+
+        self.assertContains(
+            response,
+            f'class="feed-tab is-active" href="{self.feed_url}" aria-current="page">All</a>',
+        )
+        self.assertNotContains(response, self.following_url)
+        self.assertNotContains(response, ">Following</a>")
+
+    def test_logged_in_tabs_are_visible_with_correct_active_state(self):
+        self.client.force_login(self.user)
+
+        feed_response = self.client.get(self.feed_url)
+
+        self.assertContains(
+            feed_response,
+            f'class="feed-tab is-active" href="{self.feed_url}" aria-current="page">All</a>',
+        )
+        self.assertContains(
+            feed_response,
+            f'class="feed-tab" href="{self.following_url}">Following</a>',
+        )
+
+        following_response = self.client.get(self.following_url)
+
+        self.assertContains(
+            following_response,
+            f'class="feed-tab is-active" href="{self.following_url}" aria-current="page">Following</a>',
+        )
+        self.assertContains(
+            following_response,
+            f'class="feed-tab" href="{self.feed_url}">All</a>',
+        )
+        self.assertContains(
+            following_response,
+            f'class="nav-link is-active" href="{self.feed_url}" aria-current="page">Feed</a>',
+        )
