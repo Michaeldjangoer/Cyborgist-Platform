@@ -2,7 +2,7 @@
 
 Cyborgist is an educational social platform focused on six topics: **Art, Science, Technology, Sports, Philosophy, and Personal Development**. Adult content, pornography, and any sexual or nude imagery are not allowed.
 
-This repository holds the modular Django foundation for the project (Phases C0–C5 complete). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
+This repository holds the modular Django foundation for the project (Phases C0–C6 complete). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
 
 ## Live Demo
 
@@ -20,6 +20,7 @@ The demo runs on Render's free tier. See [DEPLOY.md](DEPLOY.md) before going liv
 | C3 | Courses (MVP) | Done — courses, ordered lessons, cover images, video embeds, and content guardrails |
 | C4 | Sub-brands | Done — Carender and Caromputer pages with a "Backed by Cyborgist" footer, plus sub-brand cards on the landing page |
 | C5 | Polish + deploy prep | Done — UI polish, custom 404/500 pages, production security settings, Render config verification, and DEPLOY.md |
+| C6 | Follow system | Done — follow/unfollow toggle, follower and following lists, profile counts, and a personal following feed |
 
 ## Tech stack
 
@@ -39,6 +40,7 @@ The demo runs on Render's free tier. See [DEPLOY.md](DEPLOY.md) before going liv
 ├── accounts/           # Custom user/profile models, auth forms & views, profile pages
 ├── feed/               # Core feed: Post/Like models, views, forms, templates, guardrails
 ├── courses/            # Courses MVP: Course/Lesson models, views, forms, templates, guardrails
+├── social/             # Follow system: Follow model, services, views, templates, tests
 ├── templates/          # Base template, custom 404/500 pages
 ├── static/css/         # Main stylesheet
 ├── build.sh            # Render build script
@@ -49,7 +51,7 @@ The demo runs on Render's free tier. See [DEPLOY.md](DEPLOY.md) before going liv
 └── ROADMAP.md
 ```
 
-Each feature lives in its own Django app with its own models, views, URLs, templates, and tests. New phases (follows, comments, search, and so on) should be added as new apps and mounted in `INSTALLED_APPS` and `cyborgist/urls.py` without changing the core.
+Each feature lives in its own Django app with its own models, views, URLs, templates, and tests. New phases (comments, search, notifications, and so on) should be added as new apps and mounted in `INSTALLED_APPS` and `cyborgist/urls.py` without changing the core.
 
 Carender and Caromputer are sub-brands with polished placeholder pages only. Their codebases are separate and must not be merged into this repository.
 
@@ -92,6 +94,7 @@ python manage.py createsuperuser
 | `/carender/` | Carender sub-brand page |
 | `/caromputer/` | Caromputer sub-brand page |
 | `/feed/` | Public feed of the latest posts (20 per page) |
+| `/feed/following/` | Personal feed of posts from members you follow (login required, 20 per page) |
 | `/feed/new/` | Create a post (login required) |
 | `/feed/<int:pk>/` | Post detail |
 | `/feed/<int:pk>/delete/` | Delete a post (POST only, author only) |
@@ -105,6 +108,9 @@ python manage.py createsuperuser
 | `/courses/<slug>/lessons/<int:pk>/` | Lesson detail with optional video embed or link |
 | `/courses/<slug>/lessons/<int:pk>/edit/` | Edit a lesson (author or superuser) |
 | `/courses/<slug>/lessons/<int:pk>/delete/` | Delete a lesson (POST only, author or superuser) |
+| `/social/follow/<username>/` | Follow/unfollow toggle (POST only, login required) |
+| `/social/followers/<username>/` | Public list of members who follow a profile (20 per page) |
+| `/social/following/<username>/` | Public list of members a profile follows (20 per page) |
 | `/accounts/signup/` | Create an account |
 | `/accounts/login/` | Login with email or username |
 | `/accounts/logout/` | Logout (POST only) |
@@ -144,7 +150,8 @@ The `feed` app provides a minimal public feed for short text posts and optional 
 
 | URL | Name | Notes |
 |-----|------|-------|
-| `/feed/` | `feed:list` | Public list of the latest posts, 20 per page, newest first. Each card shows the author link, category badge, body, optional image, date, like count, and a like/unlike button. |
+| `/feed/` | `feed:list` | Public list of the latest posts, 20 per page, newest first. Each card shows the author link, category badge, body, optional image, date, like count, and a like/unlike button. Signed-in members also see "All" and "Following" tabs. |
+| `/feed/following/` | `feed:following` | Login required. Personal feed of posts from followed members, 20 per page, newest first, using the same post card. |
 | `/feed/new/` | `feed:create` | Login required. Fields: body (max 1000 characters), category, optional image. Redirects to the new post's detail page with a "Post created." message. |
 | `/feed/<int:pk>/` | `feed:detail` | Public single-post view. Authors see a delete button for their own posts. |
 | `/feed/<int:pk>/delete/` | `feed:delete` | POST only, login required, author only. Non-authors receive `403`; GET requests receive `405`. Redirects to `/feed/` with a "Post deleted." message. |
@@ -194,6 +201,25 @@ The `courses` app provides a working courses MVP: any signed-in member can creat
 
 The Carender (`/carender/`) and Caromputer (`/caromputer/`) placeholder pages have been polished in place: each has a "Coming soon" badge beside its name, a short non-committal introduction, and a "Backed by Cyborgist" footer with a link back to `/`. The landing page now presents both sub-brands as side-by-side cards with a one-line description and an "Explore" link. Carender and Caromputer remain separate projects; only these placeholder pages and links belong in this repository.
 
+## Follow System (Phase C6)
+
+The `social` app adds one-way follows between members without changing `accounts.User` (no methods are added to the user model). Follow data lives in `Follow`, and all mutations go through small helpers in `social/services.py`.
+
+| URL | Name | Notes |
+|-----|------|-------|
+| `/social/follow/<username>/` | `social:follow_toggle` | POST only, login required. Toggles the signed-in member's follow of another member and redirects back to a safe `next`/`Referer` URL, falling back to the target's public profile. GET returns `405`; unknown usernames return `404`; self-follows redirect back with "You cannot follow yourself." and create no row. |
+| `/social/followers/<username>/` | `social:followers_list` | Public paginated list (20 per page) of members following the profile. Shows initials avatars, profile links, and Follow/Unfollow buttons for signed-in viewers on other members' rows. Empty state: "No followers yet." |
+| `/social/following/<username>/` | `social:following_list` | Public paginated list (20 per page) of members the profile follows, with the same row layout and buttons. Empty state: "Not following anyone yet." |
+| `/feed/following/` | `feed:following` | Login required. Personal feed of posts by members the signed-in user follows, newest first, 20 per page, reusing the same post card. Excludes the user's own posts and unfollowed authors. Empty state links back to `/feed/`. |
+
+### Model, services, and UI
+
+- `Follow` links `follower` (`related_name="following_set"`) and `following` (`related_name="followers_set"`) to `accounts.User` with `on_delete=CASCADE`, a `created_at` timestamp, newest-first ordering, a unique `(follower, following)` constraint (`unique_follow_pair`), and a database check constraint against self-follows (`no_self_follow`).
+- `social/services.py` holds `is_following`, `follow` (idempotent create; raises on self-follow), `unfollow` (idempotent delete), `toggle_follow` (returns the new state), `followers_count`, and `following_count`. Admins can browse follows in Django admin.
+- Public profiles (`/accounts/u/<username>/`) and the signed-in member's own profile show follower/following counts linking to the two list pages. Public profiles show a Follow/Unfollow POST button to signed-in visitors other than the profile owner; it is hidden for anonymous visitors and on one's own profile. No follow button appears on the private profile page.
+- The feed has plain-link "All" and "Following" tabs; "Following" is shown only to signed-in members. `/feed/` itself is unchanged for anonymous and signed-in readers.
+- Follows are immediate and one-way. Follow requests, notifications, mutual-follow features, blocking, muting, and rate limiting are intentionally out of scope for this phase.
+
 ## Configuration
 
 Settings are read from environment variables. See [.env.example](.env.example) for a template. The project does not load `.env` files itself; export the variables in your shell or set them in the hosting dashboard.
@@ -217,7 +243,7 @@ When `DJANGO_DEBUG=False` the app refuses to start without a non-default `DJANGO
 python manage.py test
 ```
 
-Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, the Phase C4 sub-brand pages (200 responses, brand names, "Coming soon" badge, one-line description, "Backed by Cyborgist" footer, link back to `/`) and landing sub-brand cards (both names, descriptions, "Explore" links), the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, 5 MB image rejection, author-only POST deletion, like toggling, like race safety (double POST / unique constraint conflict), unique likes across users, redirect safety, and navigation smoke tests, the Phase C3 courses MVP: slug generation/collisions/stability, Course and Lesson models and ordering, published-only listing and pagination, published/unpublished course and lesson visibility, author/superuser management permissions, create/edit/delete flows with POST-only and `403`/`405` handling, form validation (categories, length limits, banned text in course and lesson fields), PNG cover uploads, 5 MB cover rejection, video embed host allowlist (including `youtube-nocookie.com` and `player.vimeo.com`) versus plain links, lazy/fullscreen iframe attributes, the `courses:placeholder` alias, and navigation active states, plus the Phase C5 custom 404/500 pages, the `check --deploy` clean run, and the placeholder profile/landing text updates. The suite has 277 tests; run it with the command above.
+Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, the Phase C4 sub-brand pages (200 responses, brand names, "Coming soon" badge, one-line description, "Backed by Cyborgist" footer, link back to `/`) and landing sub-brand cards (both names, descriptions, "Explore" links), the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, 5 MB image rejection, author-only POST deletion, like toggling, like race safety (double POST / unique constraint conflict), unique likes across users, redirect safety, and navigation smoke tests, the Phase C3 courses MVP: slug generation/collisions/stability, Course and Lesson models and ordering, published-only listing and pagination, published/unpublished course and lesson visibility, author/superuser management permissions, create/edit/delete flows with POST-only and `403`/`405` handling, form validation (categories, length limits, banned text in course and lesson fields), PNG cover uploads, 5 MB cover rejection, video embed host allowlist (including `youtube-nocookie.com` and `player.vimeo.com`) versus plain links, lazy/fullscreen iframe attributes, the `courses:placeholder` alias, and navigation active states, plus the Phase C5 custom 404/500 pages, the `check --deploy` clean run, and the placeholder profile/landing text updates, plus the Phase C6 follow system: Follow model constraints and ordering, follow service helpers, POST-only toggle behavior (login redirect, 404, 405, self-follow message, safe redirects), follower/following lists with pagination and empty states, the following feed with pagination and query efficiency, profile counts and Follow/Unfollow buttons, and the All/Following feed tabs. The suite has 318 tests; run it with the command above.
 
 ## Deploying to Render
 
@@ -237,7 +263,8 @@ SQLite is fine for the first demo, but Render's free instances have ephemeral di
 - **Soft moderation only:** the banned-content matcher in `feed/constants.py` is a lightweight word/phrase guardrail. It is not full moderation, and uploaded images are not scanned automatically.
 - **No payments:** courses are free to view; there is no checkout, enrollment, or instructor payout flow.
 - **No email:** there is no email verification, password reset email, or notification email. Accounts use username/email plus password only.
-- **Not included yet:** comments, follows, search, notifications, instructor roles, and real cloud media storage are planned for later phases (see [ROADMAP.md](ROADMAP.md)).
+- **Follows are basic:** follow/unfollow is immediate; follow requests, notifications, blocking, muting, and rate limiting are not included yet. Follows are stored in the same SQLite database as the rest of the local demo.
+- **Not included yet:** comments, search, notifications, instructor roles, and real cloud media storage are planned for later phases (see [ROADMAP.md](ROADMAP.md)).
 
 ## Content rules
 
@@ -247,4 +274,4 @@ SQLite is fine for the first demo, but Render's free instances have ephemeral di
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md) for phases C0–C5 (complete) and the later phases.
+See [ROADMAP.md](ROADMAP.md) for phases C0–C6 (complete) and the later phases.
