@@ -8,6 +8,21 @@ urlpatterns = [
     path("", views.FeedListView.as_view(), name="list"),
     path("following/", views.FollowingFeedView.as_view(), name="following"),
     path("new/", views.PostCreateView.as_view(), name="create"),
+    path(
+        "<int:post_pk>/comments/new/",
+        views.CommentCreateView.as_view(),
+        name="comment_create",
+    ),
+    path(
+        "<int:post_pk>/comments/<int:comment_pk>/edit/",
+        views.CommentEditView.as_view(),
+        name="comment_edit",
+    ),
+    path(
+        "<int:post_pk>/comments/<int:comment_pk>/delete/",
+        views.CommentDeleteView.as_view(),
+        name="comment_delete",
+    ),
     path("<int:pk>/", views.PostDetailView.as_view(), name="detail"),
     path("<int:pk>/delete/", views.PostDeleteView.as_view(), name="delete"),
     path("<int:pk>/like/", views.LikeToggleView.as_view(), name="like_toggle"),

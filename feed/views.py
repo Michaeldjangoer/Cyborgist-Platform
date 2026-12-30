@@ -1,11 +1,12 @@
-"""Views for the core feed: list, detail, create, delete, and likes."""
+"""Views for the core feed: list, detail, comments, create, delete, and likes."""
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.db.models import Count
 from django.http import HttpResponseRedirect
-from django.shortcuts import get_object_or_404, redirect
+from django.shortcuts import get_object_or_404, redirect, render
+from django.template.response import TemplateResponse
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
@@ -13,8 +14,31 @@ from django.views.generic import CreateView, DetailView, ListView
 
 from social.models import Follow
 
-from .forms import PostForm
-from .models import Like, Post
+from .forms import CommentForm, PostForm
+from .models import Comment, Like, Post
+
+
+def _annotated_posts():
+    """Posts with author data and distinct like/comment counts (no N+1)."""
+    return Post.objects.select_related("author").annotate(
+        like_count=Count("likes", distinct=True),
+        comment_count=Count("comments", distinct=True),
+    )
+
+
+def _post_detail_context(request, post, comment_form=None):
+    """Context shared by the post detail page and invalid comment posts."""
+    liked_post_ids = set()
+    if request.user.is_authenticated and Like.objects.filter(
+        user=request.user, post=post
+    ).exists():
+        liked_post_ids.add(post.pk)
+    return {
+        "post": post,
+        "liked_post_ids": liked_post_ids,
+        "comments": list(post.comments.select_related("author")),
+        "comment_form": comment_form if comment_form is not None else CommentForm(),
+    }
 
 
 class FeedListView(ListView):
@@ -26,11 +50,7 @@ class FeedListView(ListView):
     paginate_by = 20
 
     def get_queryset(self):
-        return (
-            Post.objects.select_related("author")
-            .annotate(like_count=Count("likes"))
-            .order_by("-created_at")
-        )
+        return _annotated_posts().order_by("-created_at")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -60,9 +80,8 @@ class FollowingFeedView(LoginRequiredMixin, ListView):
             follower=self.request.user
         ).values_list("following_id", flat=True)
         return (
-            Post.objects.filter(author_id__in=following_ids)
-            .select_related("author")
-            .annotate(like_count=Count("likes"))
+            _annotated_posts()
+            .filter(author_id__in=following_ids)
             .order_by("-created_at")
         )
 
@@ -90,22 +109,97 @@ class PostDetailView(DetailView):
     context_object_name = "post"
 
     def get_queryset(self):
-        return (
-            Post.objects.select_related("author")
-            .annotate(like_count=Count("likes"))
-            .order_by("-created_at")
-        )
+        return _annotated_posts().order_by("-created_at")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        liked_post_ids = set()
-        if self.request.user.is_authenticated:
-            if Like.objects.filter(
-                user=self.request.user, post=self.object
-            ).exists():
-                liked_post_ids.add(self.object.pk)
-        context["liked_post_ids"] = liked_post_ids
+        context.update(_post_detail_context(self.request, self.object))
         return context
+
+
+class CommentCreateView(LoginRequiredMixin, View):
+    """Create a comment on a post (POST only)."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, post_pk):
+        post = get_object_or_404(_annotated_posts(), pk=post_pk)
+        form = CommentForm(request.POST)
+        if form.is_valid():
+            comment = form.save(commit=False)
+            comment.post = post
+            comment.author = request.user
+            comment.save()
+            messages.success(request, "Comment posted.")
+            return redirect(
+                reverse("feed:detail", kwargs={"pk": post.pk})
+                + f"#comment-{comment.pk}"
+            )
+        context = _post_detail_context(request, post, comment_form=form)
+        return TemplateResponse(request, "feed/feed_detail.html", context)
+
+
+class CommentEditView(LoginRequiredMixin, View):
+    """Comment authors (or superusers) can edit their comment."""
+
+    def _get_comment(self, request, post_pk, comment_pk):
+        comment = get_object_or_404(
+            Comment.objects.select_related("post", "author", "post__author"),
+            pk=comment_pk,
+            post_id=post_pk,
+        )
+        if comment.author_id != request.user.pk and not request.user.is_superuser:
+            raise PermissionDenied
+        return comment
+
+    def get(self, request, post_pk, comment_pk):
+        comment = self._get_comment(request, post_pk, comment_pk)
+        form = CommentForm(instance=comment)
+        return render(
+            request,
+            "feed/comment_form.html",
+            {"comment": comment, "post": comment.post, "form": form},
+        )
+
+    def post(self, request, post_pk, comment_pk):
+        comment = self._get_comment(request, post_pk, comment_pk)
+        form = CommentForm(request.POST, instance=comment)
+        if form.is_valid():
+            form.save()
+            messages.success(request, "Comment updated.")
+            return redirect(
+                reverse("feed:detail", kwargs={"pk": comment.post_id})
+                + f"#comment-{comment.pk}"
+            )
+        return render(
+            request,
+            "feed/comment_form.html",
+            {"comment": comment, "post": comment.post, "form": form},
+        )
+
+
+class CommentDeleteView(LoginRequiredMixin, View):
+    """Comment author, post author, or superuser can delete via POST only."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, post_pk, comment_pk):
+        comment = get_object_or_404(
+            Comment.objects.select_related("post"),
+            pk=comment_pk,
+            post_id=post_pk,
+        )
+        can_delete = (
+            comment.author_id == request.user.pk
+            or comment.post.author_id == request.user.pk
+            or request.user.is_superuser
+        )
+        if not can_delete:
+            raise PermissionDenied
+        post_id = comment.post_id
+        comment.delete()
+        messages.success(request, "Comment deleted.")
+        return redirect("feed:detail", pk=post_id)
 
 
 class PostCreateView(LoginRequiredMixin, CreateView):
