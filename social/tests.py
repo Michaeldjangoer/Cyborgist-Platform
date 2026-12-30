@@ -6,6 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from notifications.models import Notification
 from .models import Follow
 from .services import (
     SelfFollowError,
@@ -379,3 +380,79 @@ class FollowListTests(TestCase):
             f'action="{reverse("social:follow_toggle", args=["linus"])}"',
         )
         self.assertContains(following_response, 'aria-label="Unfollow linus"')
+
+
+class FollowNotificationWiringTests(TestCase):
+    def setUp(self):
+        self.follower = make_user("ada")
+        self.followed = make_user("grace")
+        self.other = make_user("linus")
+
+    def test_follow_creates_notification_for_followed_user(self):
+        follow(self.follower, self.followed)
+
+        notification = Notification.objects.get()
+        self.assertEqual(notification.recipient, self.followed)
+        self.assertEqual(notification.actor, self.follower)
+        self.assertEqual(notification.verb, "follow")
+        self.assertEqual(notification.target_url, "/accounts/u/ada/")
+        self.assertEqual(notification.message, "ada followed you")
+        self.assertFalse(notification.is_read)
+
+    def test_repeat_follow_is_idempotent_and_creates_no_duplicate(self):
+        follow(self.follower, self.followed)
+        follow(self.follower, self.followed)
+
+        self.assertEqual(Follow.objects.count(), 1)
+        self.assertEqual(Notification.objects.count(), 1)
+
+    def test_self_follow_creates_no_notification(self):
+        with self.assertRaises(SelfFollowError):
+            follow(self.follower, self.follower)
+
+        self.assertEqual(Follow.objects.count(), 0)
+        self.assertEqual(Notification.objects.count(), 0)
+
+    def test_unfollow_neither_creates_nor_deletes_notifications(self):
+        follow(self.follower, self.followed)
+        notification = Notification.objects.get()
+
+        unfollow(self.follower, self.followed)
+
+        self.assertEqual(Follow.objects.count(), 0)
+        self.assertEqual(Notification.objects.count(), 1)
+        self.assertEqual(Notification.objects.get(), notification)
+
+    def test_toggle_follow_creates_notification_only_when_following(self):
+        self.assertTrue(toggle_follow(self.follower, self.followed))
+        self.assertEqual(Notification.objects.count(), 1)
+
+        self.assertFalse(toggle_follow(self.follower, self.followed))
+        self.assertEqual(Notification.objects.count(), 1)
+
+        self.assertTrue(toggle_follow(self.follower, self.followed))
+        self.assertEqual(Notification.objects.filter(verb="follow").count(), 2)
+
+    def test_follow_toggle_view_creates_notification_for_target(self):
+        self.client.force_login(self.follower)
+
+        response = self.client.post(
+            reverse("social:follow_toggle", args=[self.followed.username])
+        )
+
+        self.assertEqual(response.status_code, 302)
+        notification = Notification.objects.get()
+        self.assertEqual(notification.recipient, self.followed)
+        self.assertEqual(notification.actor, self.follower)
+        self.assertEqual(notification.verb, "follow")
+
+    def test_unfollow_toggle_view_does_not_remove_existing_notification(self):
+        follow(self.follower, self.followed)
+        self.client.force_login(self.follower)
+
+        response = self.client.post(
+            reverse("social:follow_toggle", args=[self.followed.username])
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(Notification.objects.count(), 1)

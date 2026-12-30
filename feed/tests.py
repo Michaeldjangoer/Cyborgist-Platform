@@ -16,6 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
+from notifications.models import Notification
 from social.models import Follow
 
 from .constants import (
@@ -1510,3 +1511,112 @@ class CommentFeedListTests(TestCase):
         self.assertEqual(post.comment_count, 2)
         self.assertContains(response, "2 comments")
         self.assertContains(response, "Comments (2)")
+
+
+class FeedNotificationWiringTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.actor = make_user("grace")
+        self.other = make_user("linus")
+        self.post = make_post(self.author, body="A post about art.")
+        self.like_url = reverse("feed:like_toggle", args=[self.post.pk])
+        self.comment_url = reverse("feed:comment_create", args=[self.post.pk])
+        self.detail_url = reverse("feed:detail", args=[self.post.pk])
+
+    def test_new_like_notifies_post_author(self):
+        self.client.force_login(self.actor)
+
+        response = self.client.post(self.like_url, {"next": self.detail_url})
+
+        self.assertEqual(response.status_code, 302)
+        notification = Notification.objects.get()
+        self.assertEqual(notification.recipient, self.author)
+        self.assertEqual(notification.actor, self.actor)
+        self.assertEqual(notification.verb, "like")
+        self.assertEqual(notification.target_url, f"/feed/{self.post.pk}/")
+        self.assertEqual(notification.message, "grace liked your post")
+        self.assertFalse(notification.is_read)
+
+    def test_unlike_keeps_the_historical_notification(self):
+        self.client.force_login(self.actor)
+        self.client.post(self.like_url, {"next": self.detail_url})
+        self.assertEqual(Notification.objects.count(), 1)
+
+        self.client.post(self.like_url, {"next": self.detail_url})
+
+        self.assertFalse(
+            Like.objects.filter(post=self.post, user=self.actor).exists()
+        )
+        self.assertEqual(Notification.objects.count(), 1)
+        self.assertEqual(Notification.objects.get().verb, "like")
+
+    def test_liking_again_after_unlike_notifies_again(self):
+        self.client.force_login(self.actor)
+        self.client.post(self.like_url, {"next": self.detail_url})
+        self.client.post(self.like_url, {"next": self.detail_url})
+        self.client.post(self.like_url, {"next": self.detail_url})
+
+        self.assertEqual(Notification.objects.filter(verb="like").count(), 2)
+
+    def test_self_like_creates_no_notification(self):
+        self.client.force_login(self.author)
+
+        self.client.post(self.like_url, {"next": self.detail_url})
+
+        self.assertTrue(
+            Like.objects.filter(post=self.post, user=self.author).exists()
+        )
+        self.assertEqual(Notification.objects.count(), 0)
+
+    def test_new_comment_notifies_post_author_with_anchor_url(self):
+        self.client.force_login(self.actor)
+
+        response = self.client.post(
+            self.comment_url, {"body": "Great point."}
+        )
+
+        comment = Comment.objects.get()
+        self.assertEqual(response.status_code, 302)
+        notification = Notification.objects.get()
+        self.assertEqual(notification.recipient, self.author)
+        self.assertEqual(notification.actor, self.actor)
+        self.assertEqual(notification.verb, "comment")
+        self.assertEqual(
+            notification.target_url,
+            f"/feed/{self.post.pk}/#comment-{comment.pk}",
+        )
+        self.assertEqual(
+            notification.message, "grace commented on your post"
+        )
+
+    def test_self_comment_creates_no_notification(self):
+        self.client.force_login(self.author)
+
+        self.client.post(self.comment_url, {"body": "Adding context."})
+
+        self.assertEqual(Comment.objects.count(), 1)
+        self.assertEqual(Notification.objects.count(), 0)
+
+    def test_invalid_comment_creates_no_notification(self):
+        self.client.force_login(self.actor)
+
+        self.client.post(self.comment_url, {"body": "This is porn."})
+
+        self.assertEqual(Comment.objects.count(), 0)
+        self.assertEqual(Notification.objects.count(), 0)
+
+    def test_comment_edit_and_delete_do_not_create_more_notifications(self):
+        self.client.force_login(self.actor)
+        self.client.post(self.comment_url, {"body": "Original comment."})
+        comment = Comment.objects.get()
+        self.assertEqual(Notification.objects.count(), 1)
+
+        self.client.post(
+            reverse("feed:comment_edit", args=[self.post.pk, comment.pk]),
+            {"body": "Updated comment."},
+        )
+        self.client.post(
+            reverse("feed:comment_delete", args=[self.post.pk, comment.pk])
+        )
+
+        self.assertEqual(Notification.objects.count(), 1)
