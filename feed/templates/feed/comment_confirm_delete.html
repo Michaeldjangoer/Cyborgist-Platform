@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+
+{% block title %}Delete comment - Cyborgist{% endblock %}
+
+{% block content %}
+<section class="page-hero">
+  <div class="container narrow">
+    <p class="eyebrow">Comments</p>
+    <h1 class="page-title">Delete comment</h1>
+    <p class="page-lead">This action cannot be undone.</p>
+  </div>
+</section>
+
+<section class="section section-tight">
+  <div class="container narrow">
+    <div class="form-card">
+      <p>Delete the comment by <strong>{{ comment.author.username }}</strong>?</p>
+      <p class="muted">&ldquo;{{ comment.body|truncatechars:120 }}&rdquo;</p>
+      <form method="post" action="{% url 'feed:comment_delete' post.pk comment.pk %}">
+        {% csrf_token %}
+        <div class="form-actions">
+          <button class="button button-danger" type="submit">Delete comment</button>
+          <a class="button button-secondary" href="{% url 'feed:detail' post.pk %}#comment-{{ comment.pk }}">Cancel</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}

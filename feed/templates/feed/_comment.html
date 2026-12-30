@@ -1,0 +1,24 @@
+<article class="comment-card" id="comment-{{ comment.pk }}">
+  <header class="comment-meta">
+    <a class="comment-author" href="{% url 'accounts:profile_public' comment.author.username %}">{{ comment.author.username }}</a>
+    <time class="comment-date" datetime="{{ comment.created_at|date:'c' }}">{{ comment.created_at|date:"F j, Y, g:i a" }}</time>
+  </header>
+
+  <p class="comment-body">{{ comment.body }}</p>
+
+  {% if user.is_authenticated %}
+  {% if user.pk == comment.author_id or user.pk == post.author_id or user.is_superuser %}
+  <footer class="comment-actions">
+    {% if user.pk == comment.author_id or user.is_superuser %}
+    <a class="button button-secondary button-small" href="{% url 'feed:comment_edit' post.pk comment.pk %}">Edit</a>
+    {% endif %}
+    {% if user.pk == comment.author_id or user.pk == post.author_id or user.is_superuser %}
+    <form class="comment-delete-form" method="post" action="{% url 'feed:comment_delete' post.pk comment.pk %}">
+      {% csrf_token %}
+      <button class="button button-danger button-small" type="submit">Delete</button>
+    </form>
+    {% endif %}
+  </footer>
+  {% endif %}
+  {% endif %}
+</article>

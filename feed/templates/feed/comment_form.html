@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block title %}Edit comment - Cyborgist{% endblock %}
+{% block meta_description %}Edit a comment on a Cyborgist community post.{% endblock %}
+
+{% block content %}
+<section class="page-hero">
+  <div class="container narrow">
+    <p class="eyebrow">Comments</p>
+    <h1 class="page-title">Edit comment</h1>
+    <p class="page-lead">Update your comment on {{ post.author.username }}'s post.</p>
+  </div>
+</section>
+
+<section class="section section-tight">
+  <div class="container narrow">
+    <div class="form-card">
+      <form method="post" action="{% url 'feed:comment_edit' post.pk comment.pk %}">
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+        <div class="form-errors" role="alert">
+          {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+        </div>
+        {% endif %}
+
+        <div class="form-field">
+          <label for="{{ form.body.id_for_label }}">{{ form.body.label }}</label>
+          {{ form.body }}
+          {% if form.body.help_text %}<div class="helptext">{{ form.body.help_text }}</div>{% endif %}
+          {% for error in form.body.errors %}<p class="form-error">{{ error }}</p>{% endfor %}
+        </div>
+
+        <div class="form-actions">
+          <button class="button button-primary" type="submit">Save changes</button>
+          <a class="button button-secondary" href="{% url 'feed:detail' post.pk %}#comment-{{ comment.pk }}">Cancel</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}
