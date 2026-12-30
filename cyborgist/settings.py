@@ -85,6 +85,7 @@ INSTALLED_APPS = [
     "accounts",
     "feed",
     "courses",
+    "social",
 ]
 
 MIDDLEWARE = [
