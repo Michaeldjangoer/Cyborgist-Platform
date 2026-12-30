@@ -12,6 +12,7 @@ urlpatterns = [
     path("accounts/", include("accounts.urls")),
     path("feed/", include("feed.urls")),
     path("courses/", include("courses.urls")),
+    path("social/", include("social.urls")),
     path("", include("core.urls")),
 ]
 
