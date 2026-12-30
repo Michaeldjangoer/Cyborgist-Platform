@@ -27,6 +27,7 @@
 
         {% if user.is_authenticated %}
         <a class="nav-link{% if view == 'accounts:profile' or view == 'accounts:profile_edit' %} is-active{% endif %}" href="{% url 'accounts:profile' %}"{% if view == 'accounts:profile' or view == 'accounts:profile_edit' %} aria-current="page"{% endif %}>Profile</a>
+        <a class="nav-link nav-notifications{% if view == 'notifications:list' %} is-active{% endif %}" href="{% url 'notifications:list' %}"{% if view == 'notifications:list' %} aria-current="page"{% endif %}>Notifications{% if unread_notifications_count %} ({{ unread_notifications_count }}){% endif %}</a>
         <form class="nav-logout" method="post" action="{% url 'accounts:logout' %}">
           {% csrf_token %}
           <button class="nav-link nav-button" type="submit">Logout</button>

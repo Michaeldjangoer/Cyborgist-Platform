@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+
+{% block title %}Notifications - Cyborgist{% endblock %}
+{% block meta_description %}Your Cyborgist notifications for follows, likes, and comments.{% endblock %}
+
+{% block content %}
+<section class="page-hero">
+  <div class="container narrow">
+    <div class="notifications-header">
+      <div>
+        <p class="eyebrow">Activity</p>
+        <h1 class="page-title">Notifications</h1>
+        <p class="page-lead">Follows, likes, and comments from the Cyborgist community.</p>
+      </div>
+      {% if unread_notifications_count %}
+      <form class="notification-read-all-form" method="post" action="{% url 'notifications:mark_all_read' %}">
+        {% csrf_token %}
+        <button class="button button-secondary" type="submit">Mark all as read</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<section class="section section-tight">
+  <div class="container narrow">
+    {% if notifications %}
+    <ul class="notifications-list">
+      {% for notification in notifications %}
+      <li class="notification-row{% if not notification.is_read %} is-unread{% endif %}">
+        <div class="notification-main">
+          <a class="notification-actor" href="{% url 'accounts:profile_public' notification.actor.username %}">{{ notification.actor.username }}</a>
+          <p class="notification-message"><a href="{{ notification.target_url }}">{{ notification.message }}</a></p>
+          <time class="notification-date" datetime="{{ notification.created_at|date:'c' }}">{{ notification.created_at|date:"F j, Y, g:i a" }}</time>
+        </div>
+        {% if not notification.is_read %}
+        <form class="notification-read-form" method="post" action="{% url 'notifications:mark_read' notification.pk %}">
+          {% csrf_token %}
+          <button class="button button-secondary button-small" type="submit">Mark as read</button>
+        </form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+
+    {% if page_obj.has_other_pages %}
+    <nav class="pagination" aria-label="Notification pages">
+      {% if page_obj.has_previous %}
+      <a class="pagination-link" href="?page={{ page_obj.previous_page_number }}">Previous</a>
+      {% else %}
+      <span class="pagination-link is-disabled">Previous</span>
+      {% endif %}
+      <span class="pagination-status">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+      {% if page_obj.has_next %}
+      <a class="pagination-link" href="?page={{ page_obj.next_page_number }}">Next</a>
+      {% else %}
+      <span class="pagination-link is-disabled">Next</span>
+      {% endif %}
+    </nav>
+    {% endif %}
+    {% else %}
+    <div class="empty-state">
+      <p class="empty-text">No notifications yet.</p>
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,10 @@
+"""Template context for the unread notifications nav badge."""
+from .services import unread_count
+
+
+def unread_notifications(request):
+    """Expose the signed-in member's unread notification count once per request."""
+    user = getattr(request, "user", None)
+    if user is None or not user.is_authenticated:
+        return {"unread_notifications_count": 0}
+    return {"unread_notifications_count": unread_count(user)}

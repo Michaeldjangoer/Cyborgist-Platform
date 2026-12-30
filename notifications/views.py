@@ -23,12 +23,6 @@ class NotificationListView(LoginRequiredMixin, ListView):
             .order_by("-created_at", "-pk")
         )
 
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context["has_unread"] = Notification.objects.filter(
-            recipient=self.request.user, is_read=False
-        ).exists()
-        return context
 
 
 class MarkNotificationReadView(LoginRequiredMixin, View):
