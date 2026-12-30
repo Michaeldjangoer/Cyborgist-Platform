@@ -1,0 +1,7 @@
+<li class="person-row">
+  <a class="avatar avatar-small" href="{% url 'accounts:profile_public' person.username %}" aria-hidden="true" tabindex="-1">{{ person.username|slice:":1" }}</a>
+  <div class="person-info">
+    <a class="person-name" href="{% url 'accounts:profile_public' person.username %}">{{ person.username }}</a>
+    <p class="person-meta">{{ person.follower_count }} {% if person.follower_count == 1 %}follower{% else %}followers{% endif %}</p>
+  </div>
+</li>

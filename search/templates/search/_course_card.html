@@ -1,0 +1,16 @@
+<article class="course-card">
+  {% if course.cover_image %}
+  <a class="course-cover-link" href="{% url 'courses:detail' course.slug %}" tabindex="-1" aria-hidden="true">
+    <img class="course-cover" src="{{ course.cover_image.url }}" alt="Cover image for {{ course.title }}" loading="lazy">
+  </a>
+  {% endif %}
+  <div class="course-card-body">
+    <div class="course-meta">
+      <span class="course-category">{{ course.get_category_display }}</span>
+      <time class="course-date" datetime="{{ course.created_at|date:'c' }}">{{ course.created_at|date:"F j, Y" }}</time>
+    </div>
+    <h2 class="course-card-title"><a href="{% url 'courses:detail' course.slug %}">{{ course.title }}</a></h2>
+    <p class="course-card-text">{{ course.description|truncatechars:140 }}</p>
+    <p class="course-card-author">By <a href="{% url 'accounts:profile_public' course.created_by.username %}">{{ course.created_by.username }}</a></p>
+  </div>
+</article>

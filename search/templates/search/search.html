@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+
+{% block title %}Search - Cyborgist{% endblock %}
+{% block meta_description %}Search Cyborgist posts, courses, and people across Art, Science, Technology, Sports, Philosophy, and Personal Development.{% endblock %}
+
+{% block content %}
+<section class="page-hero">
+  <div class="container narrow">
+    <p class="eyebrow">Discover</p>
+    <h1 class="page-title">Search</h1>
+    <p class="page-lead">Find posts, courses, and people across Cyborgist. Topics: Art, Science, Technology, Sports, Philosophy, and Personal Development.</p>
+  </div>
+</section>
+
+<section class="section section-tight">
+  <div class="container narrow">
+    <form class="search-form" method="get" action="{% url 'search:home' %}" role="search">
+      <div class="search-field">
+        <label class="search-label" for="{{ search_form.q.id_for_label }}">{{ search_form.q.label }}</label>
+        {{ search_form.q }}
+      </div>
+      <input type="hidden" name="type" value="{{ active_type }}">
+      <button class="button button-primary" type="submit">Search</button>
+    </form>
+
+    {% if search_form.q.errors %}
+    <div class="form-errors search-errors" role="alert">
+      {% for error in search_form.q.errors %}<p>{{ error }}</p>{% endfor %}
+    </div>
+    {% endif %}
+
+    <nav class="search-tabs" aria-label="Search categories">
+      {% for value, label in search_types %}
+      <a class="search-tab{% if active_type == value %} is-active{% endif %}" href="?q={{ q|urlencode }}&amp;type={{ value }}"{% if active_type == value %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+
+    {% if not has_query %}
+      {% if not query_error %}
+      <div class="empty-state search-empty">
+        <p class="empty-text">Search for posts, courses, or people.</p>
+      </div>
+      {% endif %}
+    {% elif active_type == "all" %}
+      {% if total_results %}
+      <div class="search-results search-results-all">
+        <section class="search-section" aria-labelledby="search-posts-heading">
+          <div class="search-section-head">
+            <h2 class="search-section-title" id="search-posts-heading">Posts <span class="search-section-count">({{ post_count }})</span></h2>
+            {% if post_count > 5 %}
+            <a class="search-see-all" href="?q={{ q|urlencode }}&amp;type=posts">See all {{ post_count }} results</a>
+            {% endif %}
+          </div>
+          {% if posts %}
+          <div class="feed-list">
+            {% for post in posts %}
+            {% include "feed/_post_card.html" with show_detail=True %}
+            {% endfor %}
+          </div>
+          {% else %}
+          <p class="search-section-empty">No matching posts.</p>
+          {% endif %}
+        </section>
+
+        <section class="search-section" aria-labelledby="search-courses-heading">
+          <div class="search-section-head">
+            <h2 class="search-section-title" id="search-courses-heading">Courses <span class="search-section-count">({{ course_count }})</span></h2>
+            {% if course_count > 5 %}
+            <a class="search-see-all" href="?q={{ q|urlencode }}&amp;type=courses">See all {{ course_count }} results</a>
+            {% endif %}
+          </div>
+          {% if courses %}
+          <div class="course-grid">
+            {% for course in courses %}
+            {% include "search/_course_card.html" %}
+            {% endfor %}
+          </div>
+          {% else %}
+          <p class="search-section-empty">No matching courses.</p>
+          {% endif %}
+        </section>
+
+        <section class="search-section" aria-labelledby="search-users-heading">
+          <div class="search-section-head">
+            <h2 class="search-section-title" id="search-users-heading">Users <span class="search-section-count">({{ user_count }})</span></h2>
+            {% if user_count > 5 %}
+            <a class="search-see-all" href="?q={{ q|urlencode }}&amp;type=users">See all {{ user_count }} results</a>
+            {% endif %}
+          </div>
+          {% if users %}
+          <ul class="people-list">
+            {% for person in users %}
+            {% include "search/_user_row.html" %}
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p class="search-section-empty">No matching users.</p>
+          {% endif %}
+        </section>
+      </div>
+      {% else %}
+      <div class="empty-state">
+        <p class="empty-text">No results for '{{ q }}'. Try a different search.</p>
+      </div>
+      {% endif %}
+    {% elif active_type == "posts" %}
+      {% if posts %}
+      <div class="search-results">
+        <div class="feed-list">
+          {% for post in posts %}
+          {% include "feed/_post_card.html" with show_detail=True %}
+          {% endfor %}
+        </div>
+        {% include "search/_pagination.html" %}
+      </div>
+      {% else %}
+      <div class="empty-state">
+        <p class="empty-text">No results for '{{ q }}'. Try a different search.</p>
+      </div>
+      {% endif %}
+    {% elif active_type == "courses" %}
+      {% if courses %}
+      <div class="search-results">
+        <div class="course-grid">
+          {% for course in courses %}
+          {% include "search/_course_card.html" %}
+          {% endfor %}
+        </div>
+        {% include "search/_pagination.html" %}
+      </div>
+      {% else %}
+      <div class="empty-state">
+        <p class="empty-text">No results for '{{ q }}'. Try a different search.</p>
+      </div>
+      {% endif %}
+    {% elif active_type == "users" %}
+      {% if users %}
+      <div class="search-results">
+        <ul class="people-list">
+          {% for person in users %}
+          {% include "search/_user_row.html" %}
+          {% endfor %}
+        </ul>
+        {% include "search/_pagination.html" %}
+      </div>
+      {% else %}
+      <div class="empty-state">
+        <p class="empty-text">No results for '{{ q }}'. Try a different search.</p>
+      </div>
+      {% endif %}
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

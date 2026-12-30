@@ -1852,6 +1852,135 @@ a:hover {
   font-size: 0.95rem;
 }
 
+.person-meta {
+  margin: 0.2rem 0 0;
+  color: var(--ink-faint);
+  font-size: 0.84rem;
+}
+
+/* Search ---------------------------------------------------------------- */
+
+.search-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.search-field {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.search-label {
+  display: block;
+  margin-bottom: 0.4rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.search-input {
+  width: 100%;
+  padding: 0.72rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.4;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.search-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(15, 107, 92, 0.16);
+}
+
+.search-errors {
+  margin-top: 0.85rem;
+}
+
+.search-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1.5rem 0;
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.search-tab {
+  display: inline-flex;
+  padding: 0.45rem 0.95rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.search-tab:hover {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.search-tab.is-active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.search-results-all {
+  display: grid;
+  gap: 2.5rem;
+}
+
+.search-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.search-section-title {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.search-section-count {
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.search-see-all {
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.search-see-all:hover {
+  text-decoration: underline;
+}
+
+.search-section-empty {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.pagination-link.is-current {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
 /* Footer ---------------------------------------------------------------- */
 
 .site-footer {
