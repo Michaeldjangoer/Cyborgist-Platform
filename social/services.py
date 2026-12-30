@@ -30,10 +30,20 @@ def follow(follower, following):
     """
     if follower.pk == following.pk:
         raise SelfFollowError("You cannot follow yourself.")
-    follow_row, _created = Follow.objects.get_or_create(
+    follow_row, created = Follow.objects.get_or_create(
         follower=follower,
         following=following,
     )
+    if created:
+        from notifications.services import notify
+
+        notify(
+            recipient=following,
+            actor=follower,
+            verb="follow",
+            target_url=f"/accounts/u/{follower.username}/",
+            message=f"{follower.username} followed you",
+        )
     return follow_row
 
 

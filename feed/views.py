@@ -130,6 +130,15 @@ class CommentCreateView(LoginRequiredMixin, View):
             comment.post = post
             comment.author = request.user
             comment.save()
+            from notifications.services import notify
+
+            notify(
+                recipient=post.author,
+                actor=request.user,
+                verb="comment",
+                target_url=f"/feed/{post.pk}/#comment-{comment.pk}",
+                message=f"{request.user.username} commented on your post",
+            )
             messages.success(request, "Comment posted.")
             return redirect(
                 reverse("feed:detail", kwargs={"pk": post.pk})
@@ -254,13 +263,25 @@ class LikeToggleView(LoginRequiredMixin, View):
         post = get_object_or_404(Post, pk=pk)
         existing = Like.objects.filter(post=post, user=request.user).first()
         if existing is None:
+            created_like = False
             try:
                 with transaction.atomic():
                     Like.objects.create(post=post, user=request.user)
+                    created_like = True
             except IntegrityError:
                 # A concurrent request created the same like first. Treat it
                 # as already liked instead of failing with a server error.
                 pass
+            if created_like:
+                from notifications.services import notify
+
+                notify(
+                    recipient=post.author,
+                    actor=request.user,
+                    verb="like",
+                    target_url=f"/feed/{post.pk}/",
+                    message=f"{request.user.username} liked your post",
+                )
         else:
             existing.delete()
         return HttpResponseRedirect(self._safe_back_url(request))
