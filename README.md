@@ -2,7 +2,7 @@
 
 Cyborgist is an educational social platform focused on six topics: **Art, Science, Technology, Sports, Philosophy, and Personal Development**. Adult content, pornography, and any sexual or nude imagery are not allowed.
 
-This repository holds the modular Django foundation for the project (Phases C0–C6 complete). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
+This repository holds the modular Django foundation for the project (Phases C0–C7a complete). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
 
 ## Live Demo
 
@@ -21,6 +21,7 @@ The demo runs on Render's free tier. See [DEPLOY.md](DEPLOY.md) before going liv
 | C4 | Sub-brands | Done — Carender and Caromputer pages with a "Backed by Cyborgist" footer, plus sub-brand cards on the landing page |
 | C5 | Polish + deploy prep | Done — UI polish, custom 404/500 pages, production security settings, Render config verification, and DEPLOY.md |
 | C6 | Follow system | Done — follow/unfollow toggle, follower and following lists, profile counts, and a personal following feed |
+| C7a | Comments | Done — comments on posts with create/edit/delete permissions, guardrails, and comment counts on feed cards |
 
 ## Tech stack
 
@@ -38,7 +39,7 @@ The demo runs on Render's free tier. See [DEPLOY.md](DEPLOY.md) before going liv
 ├── cyborgist/          # Project settings, root URLs, WSGI/ASGI entry points
 ├── core/               # Landing page, about/rules page, sub-brand pages
 ├── accounts/           # Custom user/profile models, auth forms & views, profile pages
-├── feed/               # Core feed: Post/Like models, views, forms, templates, guardrails
+├── feed/               # Core feed: Post/Comment/Like models, views, forms, templates, guardrails
 ├── courses/            # Courses MVP: Course/Lesson models, views, forms, templates, guardrails
 ├── social/             # Follow system: Follow model, services, views, templates, tests
 ├── templates/          # Base template, custom 404/500 pages
@@ -51,7 +52,7 @@ The demo runs on Render's free tier. See [DEPLOY.md](DEPLOY.md) before going liv
 └── ROADMAP.md
 ```
 
-Each feature lives in its own Django app with its own models, views, URLs, templates, and tests. New phases (comments, search, notifications, and so on) should be added as new apps and mounted in `INSTALLED_APPS` and `cyborgist/urls.py` without changing the core.
+Each feature lives in its own Django app with its own models, views, URLs, templates, and tests. New phases (search, notifications, and so on) should be added as new apps and mounted in `INSTALLED_APPS` and `cyborgist/urls.py` without changing the core.
 
 Carender and Caromputer are sub-brands with polished placeholder pages only. Their codebases are separate and must not be merged into this repository.
 
@@ -99,6 +100,9 @@ python manage.py createsuperuser
 | `/feed/<int:pk>/` | Post detail |
 | `/feed/<int:pk>/delete/` | Delete a post (POST only, author only) |
 | `/feed/<int:pk>/like/` | Like/unlike toggle (POST only, login required) |
+| `/feed/<int:post_pk>/comments/new/` | Add a comment to a post (POST only, login required) |
+| `/feed/<int:post_pk>/comments/<int:comment_pk>/edit/` | Edit a comment (author or superuser) |
+| `/feed/<int:post_pk>/comments/<int:comment_pk>/delete/` | Delete a comment (POST only; comment author, post author, or superuser) |
 | `/courses/` | Public list of published courses (20 per page) |
 | `/courses/new/` | Create a course (login required) |
 | `/courses/<slug>/` | Course detail and ordered lesson list |
@@ -220,6 +224,24 @@ The `social` app adds one-way follows between members without changing `accounts
 - The feed has plain-link "All" and "Following" tabs; "Following" is shown only to signed-in members. `/feed/` itself is unchanged for anonymous and signed-in readers.
 - Follows are immediate and one-way. Follow requests, notifications, mutual-follow features, blocking, muting, and rate limiting are intentionally out of scope for this phase.
 
+## Comments (Phase C7a)
+
+Comments live in the existing `feed` app so they stay attached to posts. A post shows its comments oldest first on the post detail page, and feed cards display both like and comment counts.
+
+| URL | Name | Notes |
+|-----|------|-------|
+| `/feed/<int:post_pk>/comments/new/` | `feed:comment_create` | POST only, login required. Valid comments redirect to the post detail with a `#comment-<id>` anchor and a "Comment posted." message. Invalid input re-renders the post detail with errors. |
+| `/feed/<int:post_pk>/comments/<int:comment_pk>/edit/` | `feed:comment_edit` | GET shows a pre-filled form; POST saves. Login required; only the comment author or a superuser may edit, otherwise `403`. Redirects back to the comment anchor. |
+| `/feed/<int:post_pk>/comments/<int:comment_pk>/delete/` | `feed:comment_delete` | POST only. Login required; the comment author, the post author (moderating their own post), or a superuser may delete. GET returns `405`; unrelated members get `403`. Redirects to the post detail with a "Comment deleted." message. |
+
+### Model, form, and UI
+
+- `Comment` belongs to `Post` (`related_name="comments"`) and `accounts.User` (`related_name="comments"`), stores `body`, has `created_at` and `updated_at` timestamps, and orders oldest first (`created_at`, `id`). Deleting a post or author cascades its comments.
+- `CommentForm` exposes only `body`, limits it to 1000 characters, strips empty submissions, and reuses the banned-content helper from `feed/constants.py` (same message as posts: "This content is not allowed on Cyborgist.").
+- The post detail page shows "Comments (N)", each comment's author link, timestamp, body, `id="comment-<pk>"` anchor, and Edit/Delete controls for permitted members. Signed-in members see an "Add a comment" form; anonymous visitors see "Log in to comment." with a login link. With no comments it shows "No comments yet."
+- Feed and following-feed views annotate `like_count` and `comment_count` with `distinct=True` counts in one query, so post cards show accurate "N likes · N comments" stats linking to the post detail without N+1 queries.
+- Comment threading/replies, comment likes, and edit history are intentionally out of scope for this phase.
+
 ## Configuration
 
 Settings are read from environment variables. See [.env.example](.env.example) for a template. The project does not load `.env` files itself; export the variables in your shell or set them in the hosting dashboard.
@@ -243,7 +265,7 @@ When `DJANGO_DEBUG=False` the app refuses to start without a non-default `DJANGO
 python manage.py test
 ```
 
-Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, the Phase C4 sub-brand pages (200 responses, brand names, "Coming soon" badge, one-line description, "Backed by Cyborgist" footer, link back to `/`) and landing sub-brand cards (both names, descriptions, "Explore" links), the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, 5 MB image rejection, author-only POST deletion, like toggling, like race safety (double POST / unique constraint conflict), unique likes across users, redirect safety, and navigation smoke tests, the Phase C3 courses MVP: slug generation/collisions/stability, Course and Lesson models and ordering, published-only listing and pagination, published/unpublished course and lesson visibility, author/superuser management permissions, create/edit/delete flows with POST-only and `403`/`405` handling, form validation (categories, length limits, banned text in course and lesson fields), PNG cover uploads, 5 MB cover rejection, video embed host allowlist (including `youtube-nocookie.com` and `player.vimeo.com`) versus plain links, lazy/fullscreen iframe attributes, the `courses:placeholder` alias, and navigation active states, plus the Phase C5 custom 404/500 pages, the `check --deploy` clean run, and the placeholder profile/landing text updates, plus the Phase C6 follow system: Follow model constraints and ordering, follow service helpers, POST-only toggle behavior (login redirect, 404, 405, self-follow message, safe redirects), follower/following lists with pagination and empty states, the following feed with pagination and query efficiency, profile counts and Follow/Unfollow buttons, and the All/Following feed tabs. The suite has 318 tests; run it with the command above.
+Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, the Phase C4 sub-brand pages (200 responses, brand names, "Coming soon" badge, one-line description, "Backed by Cyborgist" footer, link back to `/`) and landing sub-brand cards (both names, descriptions, "Explore" links), the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, 5 MB image rejection, author-only POST deletion, like toggling, like race safety (double POST / unique constraint conflict), unique likes across users, redirect safety, and navigation smoke tests, the Phase C3 courses MVP: slug generation/collisions/stability, Course and Lesson models and ordering, published-only listing and pagination, published/unpublished course and lesson visibility, author/superuser management permissions, create/edit/delete flows with POST-only and `403`/`405` handling, form validation (categories, length limits, banned text in course and lesson fields), PNG cover uploads, 5 MB cover rejection, video embed host allowlist (including `youtube-nocookie.com` and `player.vimeo.com`) versus plain links, lazy/fullscreen iframe attributes, the `courses:placeholder` alias, and navigation active states, plus the Phase C5 custom 404/500 pages, the `check --deploy` clean run, and the placeholder profile/landing text updates, plus the Phase C6 follow system: Follow model constraints and ordering, follow service helpers, POST-only toggle behavior (login redirect, 404, 405, self-follow message, safe redirects), follower/following lists with pagination and empty states, the following feed with pagination and query efficiency, profile counts and Follow/Unfollow buttons, and the All/Following feed tabs, plus the Phase C7a comments: model ordering and cascades, form guardrails, comment creation with invalid re-render, author/superuser editing, moderation deletion permissions, detail-page comment controls and empty states, and feed-card comment counts without N+1 queries. The suite has 356 tests; run it with the command above.
 
 ## Deploying to Render
 
@@ -264,7 +286,8 @@ SQLite is fine for the first demo, but Render's free instances have ephemeral di
 - **No payments:** courses are free to view; there is no checkout, enrollment, or instructor payout flow.
 - **No email:** there is no email verification, password reset email, or notification email. Accounts use username/email plus password only.
 - **Follows are basic:** follow/unfollow is immediate; follow requests, notifications, blocking, muting, and rate limiting are not included yet. Follows are stored in the same SQLite database as the rest of the local demo.
-- **Not included yet:** comments, search, notifications, instructor roles, and real cloud media storage are planned for later phases (see [ROADMAP.md](ROADMAP.md)).
+- **Comments are flat:** comments are listed oldest first with no threading/replies, comment likes, or edit history. Deletion is permanent.
+- **Not included yet:** search, notifications, instructor roles, and real cloud media storage are planned for later phases (see [ROADMAP.md](ROADMAP.md)).
 
 ## Content rules
 
@@ -274,4 +297,4 @@ SQLite is fine for the first demo, but Render's free instances have ephemeral di
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md) for phases C0–C6 (complete) and the later phases.
+See [ROADMAP.md](ROADMAP.md) for phases C0–C7a (complete) and the later phases.
