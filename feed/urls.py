@@ -6,6 +6,7 @@ app_name = "feed"
 
 urlpatterns = [
     path("", views.FeedListView.as_view(), name="list"),
+    path("following/", views.FollowingFeedView.as_view(), name="following"),
     path("new/", views.PostCreateView.as_view(), name="create"),
     path("<int:pk>/", views.PostDetailView.as_view(), name="detail"),
     path("<int:pk>/delete/", views.PostDeleteView.as_view(), name="delete"),

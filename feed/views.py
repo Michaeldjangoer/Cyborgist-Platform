@@ -11,6 +11,8 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 from django.views.generic import CreateView, DetailView, ListView
 
+from social.models import Follow
+
 from .forms import PostForm
 from .models import Like, Post
 
@@ -41,6 +43,42 @@ class FeedListView(ListView):
                 ).values_list("post_id", flat=True)
             )
         context["liked_post_ids"] = liked_post_ids
+        context["active_feed"] = "all"
+        return context
+
+
+class FollowingFeedView(LoginRequiredMixin, ListView):
+    """Posts from the members the signed-in user follows, 20 per page."""
+
+    model = Post
+    template_name = "feed/feed_following.html"
+    context_object_name = "posts"
+    paginate_by = 20
+
+    def get_queryset(self):
+        following_ids = Follow.objects.filter(
+            follower=self.request.user
+        ).values_list("following_id", flat=True)
+        return (
+            Post.objects.filter(author_id__in=following_ids)
+            .select_related("author")
+            .annotate(like_count=Count("likes"))
+            .order_by("-created_at")
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        liked_post_ids = set(
+            Like.objects.filter(
+                user=self.request.user,
+                post__in=context["posts"],
+            ).values_list("post_id", flat=True)
+        )
+        context["liked_post_ids"] = liked_post_ids
+        context["active_feed"] = "following"
+        context["follows_anyone"] = Follow.objects.filter(
+            follower=self.request.user
+        ).exists()
         return context
 
 

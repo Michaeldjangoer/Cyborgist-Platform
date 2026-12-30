@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+
+{% block title %}Following — Cyborgist{% endblock %}
+{% block meta_description %}Posts from the Cyborgist members you follow on Art, Science, Technology, Sports, Philosophy, and Personal Development.{% endblock %}
+
+{% block content %}
+<section class="page-hero">
+  <div class="container narrow">
+    <div class="feed-header">
+      <div>
+        <p class="eyebrow">Community</p>
+        <h1 class="page-title">Following</h1>
+        <p class="page-lead">Posts from the members you follow. No adult, sexual, or nude content.</p>
+      </div>
+      <a class="button button-primary" href="{% url 'feed:create' %}">New post</a>
+    </div>
+  </div>
+</section>
+
+<section class="section section-tight">
+  <div class="container narrow">
+    {% include "feed/_feed_tabs.html" %}
+    {% if posts %}
+    <div class="feed-list">
+      {% for post in posts %}
+      {% include "feed/_post_card.html" with show_detail=True %}
+      {% endfor %}
+    </div>
+
+    {% if page_obj.has_other_pages %}
+    <nav class="pagination" aria-label="Following feed pages">
+      {% if page_obj.has_previous %}
+      <a class="pagination-link" href="?page={{ page_obj.previous_page_number }}">Previous</a>
+      {% else %}
+      <span class="pagination-link is-disabled">Previous</span>
+      {% endif %}
+      <span class="pagination-status">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+      {% if page_obj.has_next %}
+      <a class="pagination-link" href="?page={{ page_obj.next_page_number }}">Next</a>
+      {% else %}
+      <span class="pagination-link is-disabled">Next</span>
+      {% endif %}
+    </nav>
+    {% endif %}
+    {% elif follows_anyone %}
+    <div class="empty-state">
+      <p class="empty-text">No posts from people you follow yet.</p>
+      <a class="button button-primary" href="{% url 'feed:list' %}">Find people to follow</a>
+    </div>
+    {% else %}
+    <div class="empty-state">
+      <p class="empty-text">You're not following anyone yet. Find people to follow.</p>
+      <a class="button button-primary" href="{% url 'feed:list' %}">Browse the feed</a>
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,6 @@
+<nav class="feed-tabs" aria-label="Feed views">
+  <a class="feed-tab{% if active_feed == 'all' %} is-active{% endif %}" href="{% url 'feed:list' %}"{% if active_feed == 'all' %} aria-current="page"{% endif %}>All</a>
+  {% if user.is_authenticated %}
+  <a class="feed-tab{% if active_feed == 'following' %} is-active{% endif %}" href="{% url 'feed:following' %}"{% if active_feed == 'following' %} aria-current="page"{% endif %}>Following</a>
+  {% endif %}
+</nav>

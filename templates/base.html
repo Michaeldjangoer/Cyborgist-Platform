@@ -21,7 +21,7 @@
       {% with view=request.resolver_match.view_name %}
       <nav class="site-nav" aria-label="Primary">
         <a class="nav-link{% if view == 'core:home' %} is-active{% endif %}" href="{% url 'core:home' %}"{% if view == 'core:home' %} aria-current="page"{% endif %}>Home</a>
-        <a class="nav-link{% if view == 'feed:list' or view == 'feed:create' or view == 'feed:detail' %} is-active{% endif %}" href="{% url 'feed:list' %}"{% if view == 'feed:list' or view == 'feed:create' or view == 'feed:detail' %} aria-current="page"{% endif %}>Feed</a>
+        <a class="nav-link{% if view == 'feed:list' or view == 'feed:following' or view == 'feed:create' or view == 'feed:detail' %} is-active{% endif %}" href="{% url 'feed:list' %}"{% if view == 'feed:list' or view == 'feed:following' or view == 'feed:create' or view == 'feed:detail' %} aria-current="page"{% endif %}>Feed</a>
         <a class="nav-link{% if view == 'courses:list' or view == 'courses:create' or view == 'courses:detail' or view == 'courses:edit' or view == 'courses:lesson_create' or view == 'courses:lesson_detail' or view == 'courses:lesson_edit' or view == 'courses:delete' or view == 'courses:lesson_delete' %} is-active{% endif %}" href="{% url 'courses:list' %}"{% if view == 'courses:list' or view == 'courses:create' or view == 'courses:detail' or view == 'courses:edit' or view == 'courses:lesson_create' or view == 'courses:lesson_detail' or view == 'courses:lesson_edit' or view == 'courses:delete' or view == 'courses:lesson_delete' %} aria-current="page"{% endif %}>Courses</a>
         <a class="nav-link{% if view == 'core:about' %} is-active{% endif %}" href="{% url 'core:about' %}"{% if view == 'core:about' %} aria-current="page"{% endif %}>About &amp; Rules</a>
 
