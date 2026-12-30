@@ -48,6 +48,45 @@ class Post(models.Model):
         # QuerySet.annotate(like_count=...) assigns through setattr().
         self._like_count = value
 
+    @property
+    def comment_count(self):
+        """Number of comments.
+
+        List and detail views annotate ``comment_count`` to avoid a query per
+        post; the fallback keeps direct model instances convenient to use.
+        """
+        if hasattr(self, "_comment_count"):
+            return self._comment_count
+        return self.comments.count()
+
+    @comment_count.setter
+    def comment_count(self, value):
+        self._comment_count = value
+
+
+class Comment(models.Model):
+    """A comment on a post, shown oldest first in conversation order."""
+
+    post = models.ForeignKey(
+        Post,
+        on_delete=models.CASCADE,
+        related_name="comments",
+    )
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="comments",
+    )
+    body = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+    def __str__(self):
+        return f"{self.body[:40]} - {self.author.username}"
+
 
 class Like(models.Model):
     """One like per user per post."""
