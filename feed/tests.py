@@ -23,8 +23,12 @@ from .constants import (
     POST_CATEGORIES,
     contains_forbidden_content,
 )
-from .forms import IMAGE_TOO_LARGE_ERROR, MAX_IMAGE_SIZE_BYTES
-from .models import Like, Post
+from .forms import (
+    IMAGE_TOO_LARGE_ERROR,
+    MAX_IMAGE_SIZE_BYTES,
+    CommentForm,
+)
+from .models import Comment, Like, Post
 
 User = get_user_model()
 
@@ -40,6 +44,12 @@ def make_post(author, **extra):
     data = {"author": author, "body": "A short post about science."}
     data.update(extra)
     return Post.objects.create(**data)
+
+
+def make_comment(post, author, **extra):
+    data = {"post": post, "author": author, "body": "A thoughtful comment."}
+    data.update(extra)
+    return Comment.objects.create(**data)
 
 
 def make_png(name="tiny.png"):
@@ -960,3 +970,543 @@ class FeedTabTests(TestCase):
             following_response,
             f'class="nav-link is-active" href="{self.feed_url}" aria-current="page">Feed</a>',
         )
+
+
+class CommentModelTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.commenter = make_user("grace")
+        self.post = make_post(self.author)
+
+    def test_comment_can_be_created_and_links_post_and_author(self):
+        comment = make_comment(self.post, self.commenter, body="Nice post.")
+
+        self.assertEqual(comment.post, self.post)
+        self.assertEqual(comment.author, self.commenter)
+        self.assertEqual(comment.body, "Nice post.")
+        self.assertIsNotNone(comment.created_at)
+        self.assertIsNotNone(comment.updated_at)
+        self.assertEqual(list(self.post.comments.all()), [comment])
+        self.assertEqual(list(self.commenter.comments.all()), [comment])
+
+    def test_default_ordering_is_oldest_first_then_id(self):
+        first = make_comment(self.post, self.commenter, body="First")
+        second = make_comment(self.post, self.author, body="Second")
+        third = make_comment(self.post, self.commenter, body="Third")
+        same_time = timezone.now()
+        Comment.objects.filter(pk__in=[first.pk, second.pk, third.pk]).update(
+            created_at=same_time
+        )
+
+        self.assertEqual(
+            list(Comment.objects.filter(post=self.post)),
+            [first, second, third],
+        )
+
+    def test_str_contains_body_preview_and_author(self):
+        body = "x" * 45 + " trailing words"
+        comment = make_comment(self.post, self.commenter, body=body)
+
+        self.assertEqual(str(comment), f"{body[:40]} - grace")
+
+    def test_deleting_post_or_author_cascades_comments(self):
+        other_commenter = make_user("linus")
+        first = make_comment(self.post, self.commenter)
+        second = make_comment(self.post, other_commenter)
+
+        first.delete()
+        self.assertFalse(Comment.objects.filter(pk=first.pk).exists())
+        self.assertTrue(Comment.objects.filter(pk=second.pk).exists())
+
+        self.post.delete()
+        self.assertEqual(Comment.objects.count(), 0)
+
+
+class CommentFormTests(TestCase):
+    def test_valid_body_is_stripped(self):
+        form = CommentForm(data={"body": "  A thoughtful comment.  "})
+
+        self.assertTrue(form.is_valid())
+        self.assertEqual(form.cleaned_data["body"], "A thoughtful comment.")
+
+    def test_blank_body_is_rejected(self):
+        form = CommentForm(data={"body": "   "})
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("body", form.errors)
+
+    def test_banned_word_and_overlong_body_are_rejected(self):
+        banned = CommentForm(data={"body": "This is porn content."})
+        too_long = CommentForm(data={"body": "x" * 1001})
+
+        self.assertFalse(banned.is_valid())
+        self.assertEqual(banned.errors["body"], [FORBIDDEN_CONTENT_ERROR])
+        self.assertFalse(too_long.is_valid())
+        self.assertIn("body", too_long.errors)
+
+
+class CommentCreateViewTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.commenter = make_user("grace")
+        self.other = make_user("linus")
+        self.post = make_post(self.author, body="A post worth discussing.")
+        self.url = reverse("feed:comment_create", args=[self.post.pk])
+        self.detail_url = reverse("feed:detail", args=[self.post.pk])
+        self.login_url = reverse("accounts:login")
+
+    def test_anonymous_post_redirects_to_login(self):
+        response = self.client.post(self.url, {"body": "Anonymous comment."})
+
+        self.assertRedirects(response, f"{self.login_url}?next={self.url}")
+        self.assertEqual(Comment.objects.count(), 0)
+
+    def test_valid_comment_creates_comment_and_redirects_with_anchor(self):
+        self.client.force_login(self.commenter)
+
+        response = self.client.post(
+            self.url, {"body": "  Nice post.  "}, follow=True
+        )
+
+        comment = Comment.objects.get()
+        expected = f"{self.detail_url}#comment-{comment.pk}"
+        self.assertRedirects(response, expected)
+        self.assertEqual(comment.post, self.post)
+        self.assertEqual(comment.author, self.commenter)
+        self.assertEqual(comment.body, "Nice post.")
+        self.assertContains(response, "Comment posted.")
+        self.assertContains(response, f'id="comment-{comment.pk}"')
+        self.assertContains(response, "Nice post.")
+
+    def test_empty_body_rerenders_detail_with_error(self):
+        self.client.force_login(self.commenter)
+
+        response = self.client.post(self.url, {"body": "   "})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "feed/feed_detail.html")
+        self.assertEqual(response.context["post"], self.post)
+        self.assertIn("body", response.context["comment_form"].errors)
+        self.assertContains(response, "A post worth discussing.")
+        self.assertContains(response, "This field is required.")
+        self.assertEqual(Comment.objects.count(), 0)
+
+    def test_banned_word_is_rejected_on_create(self):
+        self.client.force_login(self.commenter)
+
+        response = self.client.post(self.url, {"body": "This is porn."})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.context["comment_form"].errors["body"],
+            [FORBIDDEN_CONTENT_ERROR],
+        )
+        self.assertContains(response, FORBIDDEN_CONTENT_ERROR)
+        self.assertEqual(Comment.objects.count(), 0)
+
+    def test_body_longer_than_one_thousand_characters_is_rejected(self):
+        self.client.force_login(self.commenter)
+
+        response = self.client.post(self.url, {"body": "x" * 1001})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("body", response.context["comment_form"].errors)
+        self.assertEqual(Comment.objects.count(), 0)
+
+    def test_comment_author_cannot_be_spoofed(self):
+        self.client.force_login(self.commenter)
+
+        response = self.client.post(
+            self.url,
+            {"body": "Legitimate comment.", "author": self.author.pk},
+        )
+
+        comment = Comment.objects.get()
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(comment.author, self.commenter)
+        self.assertEqual(comment.post, self.post)
+
+    def test_create_on_unknown_post_returns_404(self):
+        self.client.force_login(self.commenter)
+
+        response = self.client.post(
+            reverse("feed:comment_create", args=[999999]),
+            {"body": "Comment on missing post."},
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(Comment.objects.count(), 0)
+
+
+class CommentEditViewTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.commenter = make_user("grace")
+        self.other = make_user("linus")
+        self.post = make_post(self.author)
+        self.comment = make_comment(
+            self.post, self.commenter, body="Original comment."
+        )
+        self.url = reverse(
+            "feed:comment_edit", args=[self.post.pk, self.comment.pk]
+        )
+        self.detail_url = reverse("feed:detail", args=[self.post.pk])
+        self.login_url = reverse("accounts:login")
+
+    def test_anonymous_get_and_post_redirect_to_login(self):
+        expected = f"{self.login_url}?next={self.url}"
+
+        get_response = self.client.get(self.url)
+        post_response = self.client.post(self.url, {"body": "Changed."})
+
+        self.assertRedirects(get_response, expected)
+        self.assertRedirects(post_response, expected)
+        self.comment.refresh_from_db()
+        self.assertEqual(self.comment.body, "Original comment.")
+
+    def test_author_get_shows_prefilled_form(self):
+        self.client.force_login(self.commenter)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "feed/comment_form.html")
+        self.assertEqual(response.context["comment"], self.comment)
+        self.assertContains(response, "Original comment.")
+        self.assertContains(response, "Edit comment")
+        self.assertContains(response, f'action="{self.url}"')
+
+    def test_author_post_updates_comment_and_redirects_with_anchor(self):
+        self.client.force_login(self.commenter)
+
+        response = self.client.post(
+            self.url, {"body": "Updated comment."}, follow=True
+        )
+
+        self.comment.refresh_from_db()
+        self.assertEqual(self.comment.body, "Updated comment.")
+        self.assertRedirects(
+            response, f"{self.detail_url}#comment-{self.comment.pk}"
+        )
+        self.assertContains(response, "Comment updated.")
+        self.assertContains(response, "Updated comment.")
+
+    def test_non_author_gets_403_on_get_and_post(self):
+        self.client.force_login(self.other)
+
+        get_response = self.client.get(self.url)
+        post_response = self.client.post(self.url, {"body": "Hijacked."})
+
+        self.assertEqual(get_response.status_code, 403)
+        self.assertEqual(post_response.status_code, 403)
+        self.comment.refresh_from_db()
+        self.assertEqual(self.comment.body, "Original comment.")
+
+    def test_superuser_can_edit_any_comment(self):
+        admin = User.objects.create_superuser(
+            username="root",
+            email="root@example.com",
+            password="another-strong-password-123",
+        )
+        self.client.force_login(admin)
+
+        response = self.client.post(self.url, {"body": "Moderated comment."})
+
+        self.comment.refresh_from_db()
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.comment.body, "Moderated comment.")
+
+    def test_banned_word_is_rejected_on_edit(self):
+        self.client.force_login(self.commenter)
+
+        response = self.client.post(self.url, {"body": "This is porn."})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "feed/comment_form.html")
+        self.assertEqual(
+            response.context["form"].errors["body"],
+            [FORBIDDEN_CONTENT_ERROR],
+        )
+        self.assertContains(response, FORBIDDEN_CONTENT_ERROR)
+        self.comment.refresh_from_db()
+        self.assertEqual(self.comment.body, "Original comment.")
+
+    def test_mismatched_post_or_unknown_comment_returns_404(self):
+        self.client.force_login(self.commenter)
+        other_post = make_post(self.author, body="Another post.")
+
+        wrong_post = self.client.get(
+            reverse("feed:comment_edit", args=[other_post.pk, self.comment.pk])
+        )
+        missing_comment = self.client.get(
+            reverse("feed:comment_edit", args=[self.post.pk, 999999])
+        )
+
+        self.assertEqual(wrong_post.status_code, 404)
+        self.assertEqual(missing_comment.status_code, 404)
+
+
+class CommentDeleteViewTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.commenter = make_user("grace")
+        self.other = make_user("linus")
+        self.post = make_post(self.author)
+        self.comment = make_comment(
+            self.post, self.commenter, body="Comment to delete."
+        )
+        self.url = reverse(
+            "feed:comment_delete", args=[self.post.pk, self.comment.pk]
+        )
+        self.detail_url = reverse("feed:detail", args=[self.post.pk])
+        self.login_url = reverse("accounts:login")
+
+    def test_anonymous_post_redirects_to_login(self):
+        response = self.client.post(self.url)
+
+        self.assertRedirects(response, f"{self.login_url}?next={self.url}")
+        self.assertTrue(Comment.objects.filter(pk=self.comment.pk).exists())
+
+    def test_logged_in_get_returns_405(self):
+        self.client.force_login(self.commenter)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 405)
+        self.assertTrue(Comment.objects.filter(pk=self.comment.pk).exists())
+
+    def test_comment_author_can_delete_comment(self):
+        self.client.force_login(self.commenter)
+
+        response = self.client.post(self.url, follow=True)
+
+        self.assertRedirects(response, self.detail_url)
+        self.assertFalse(Comment.objects.filter(pk=self.comment.pk).exists())
+        self.assertContains(response, "Comment deleted.")
+        self.assertNotContains(response, "Comment to delete.")
+
+    def test_post_author_can_delete_comment_on_own_post(self):
+        self.client.force_login(self.author)
+
+        response = self.client.post(self.url)
+
+        self.assertRedirects(response, self.detail_url)
+        self.assertFalse(Comment.objects.filter(pk=self.comment.pk).exists())
+
+    def test_unrelated_user_gets_403(self):
+        self.client.force_login(self.other)
+
+        response = self.client.post(self.url)
+
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(Comment.objects.filter(pk=self.comment.pk).exists())
+
+    def test_superuser_can_delete_any_comment(self):
+        admin = User.objects.create_superuser(
+            username="root",
+            email="root@example.com",
+            password="another-strong-password-123",
+        )
+        self.client.force_login(admin)
+
+        response = self.client.post(self.url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(Comment.objects.filter(pk=self.comment.pk).exists())
+
+    def test_mismatched_post_or_unknown_comment_returns_404(self):
+        self.client.force_login(self.commenter)
+        other_post = make_post(self.author, body="Another post.")
+
+        wrong_post = self.client.post(
+            reverse("feed:comment_delete", args=[other_post.pk, self.comment.pk])
+        )
+        missing_comment = self.client.post(
+            reverse("feed:comment_delete", args=[self.post.pk, 999999])
+        )
+
+        self.assertEqual(wrong_post.status_code, 404)
+        self.assertEqual(missing_comment.status_code, 404)
+        self.assertTrue(Comment.objects.filter(pk=self.comment.pk).exists())
+
+
+class CommentDetailTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.commenter = make_user("grace")
+        self.other = make_user("linus")
+        self.post = make_post(self.author, body="A post about philosophy.")
+        self.detail_url = reverse("feed:detail", args=[self.post.pk])
+        self.create_url = reverse("feed:comment_create", args=[self.post.pk])
+
+    def test_detail_shows_comments_oldest_first_with_author_and_anchors(self):
+        first = make_comment(self.post, self.commenter, body="First comment")
+        second = make_comment(self.post, self.other, body="Second comment")
+
+        response = self.client.get(self.detail_url)
+
+        self.assertContains(response, "Comments (2)")
+        self.assertContains(response, f'id="comment-{first.pk}"')
+        self.assertContains(response, f'id="comment-{second.pk}"')
+        html = response.content.decode()
+        self.assertLess(html.index("First comment"), html.index("Second comment"))
+        self.assertContains(
+            response,
+            reverse("accounts:profile_public", args=[self.commenter.username]),
+        )
+        self.assertContains(response, "comment-date")
+        self.assertEqual(len(response.context["comments"]), 2)
+
+    def test_detail_empty_state_and_anonymous_login_hint(self):
+        response = self.client.get(self.detail_url)
+
+        self.assertContains(response, "Comments (0)")
+        self.assertContains(response, "No comments yet.")
+        self.assertContains(response, "Log in to comment.")
+        self.assertContains(
+            response, f'href="{reverse("accounts:login")}?next={self.detail_url}"'
+        )
+        self.assertNotContains(response, f'action="{self.create_url}"')
+
+    def test_logged_in_detail_shows_add_comment_form(self):
+        self.client.force_login(self.other)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertContains(response, "Add a comment")
+        self.assertContains(response, f'action="{self.create_url}"')
+        self.assertContains(response, 'name="body"')
+        self.assertContains(response, 'maxlength="1000"')
+        self.assertContains(response, "Post comment")
+        self.assertContains(
+            response, "Up to 1000 characters. No adult, sexual, or nude content."
+        )
+        self.assertNotContains(response, "Log in to comment.")
+
+    def test_edit_and_delete_controls_follow_comment_ownership(self):
+        comment = make_comment(self.post, self.commenter, body="Owned comment.")
+        edit_url = reverse(
+            "feed:comment_edit", args=[self.post.pk, comment.pk]
+        )
+        delete_url = reverse(
+            "feed:comment_delete", args=[self.post.pk, comment.pk]
+        )
+
+        self.client.force_login(self.commenter)
+        author_response = self.client.get(self.detail_url)
+        self.assertContains(author_response, f'href="{edit_url}"')
+        self.assertContains(author_response, f'action="{delete_url}"')
+        self.assertContains(author_response, ">Edit</a>")
+        self.assertContains(author_response, ">Delete</button>")
+
+        self.client.force_login(self.other)
+        unrelated_response = self.client.get(self.detail_url)
+        self.assertNotContains(unrelated_response, edit_url)
+        self.assertNotContains(unrelated_response, delete_url)
+
+        self.client.logout()
+        anonymous_response = self.client.get(self.detail_url)
+        self.assertNotContains(anonymous_response, edit_url)
+        self.assertNotContains(anonymous_response, delete_url)
+
+    def test_post_author_can_moderate_but_not_edit_others_comments(self):
+        comment = make_comment(self.post, self.commenter, body="Moderated.")
+        edit_url = reverse(
+            "feed:comment_edit", args=[self.post.pk, comment.pk]
+        )
+        delete_url = reverse(
+            "feed:comment_delete", args=[self.post.pk, comment.pk]
+        )
+        self.client.force_login(self.author)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertContains(response, f'action="{delete_url}"')
+        self.assertContains(response, ">Delete</button>")
+        self.assertNotContains(response, edit_url)
+        self.assertNotContains(response, ">Edit</a>")
+
+
+class CommentFeedListTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.commenter = make_user("grace")
+        self.other = make_user("linus")
+        self.post = make_post(self.author, body="Post with discussion.")
+        self.detail_url = reverse("feed:detail", args=[self.post.pk])
+        self.feed_url = reverse("feed:list")
+
+    def test_post_card_shows_like_and_comment_counts_linking_to_detail(self):
+        Like.objects.create(post=self.post, user=self.author)
+        Like.objects.create(post=self.post, user=self.other)
+        for index in range(3):
+            make_comment(self.post, self.commenter, body=f"Comment {index}")
+
+        response = self.client.get(self.feed_url)
+
+        self.assertContains(
+            response,
+            f'class="post-stat like-count" href="{self.detail_url}">2 likes</a>',
+        )
+        self.assertContains(
+            response,
+            f'class="post-stat comment-count" href="{self.detail_url}#comments">3 comments</a>',
+        )
+
+    def test_comment_and_like_counts_stay_accurate_with_distinct_joins(self):
+        Like.objects.create(post=self.post, user=self.author)
+        Like.objects.create(post=self.post, user=self.other)
+        for index in range(3):
+            make_comment(self.post, self.commenter, body=f"Comment {index}")
+
+        response = self.client.get(self.feed_url)
+
+        post = response.context["posts"][0]
+        self.assertEqual(post.like_count, 2)
+        self.assertEqual(post.comment_count, 3)
+        self.assertContains(response, "2 likes")
+        self.assertContains(response, "3 comments")
+        self.assertNotContains(response, "6 likes")
+
+    def test_feed_list_comment_counts_have_no_n_plus_one(self):
+        for index in range(7):
+            post = make_post(self.author, body=f"Post {index}")
+            Like.objects.create(post=post, user=self.commenter)
+            make_comment(post, self.commenter, body=f"Comment A on {index}")
+            make_comment(post, self.other, body=f"Comment B on {index}")
+
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(self.feed_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertLessEqual(len(queries), 4)
+        self.assertEqual(len(response.context["posts"]), 8)
+        for post in response.context["posts"]:
+            if post.pk == self.post.pk:
+                continue
+            self.assertEqual(post.like_count, 1)
+            self.assertEqual(post.comment_count, 2)
+        self.assertContains(response, "2 comments")
+
+    def test_following_feed_cards_show_comment_counts(self):
+        Follow.objects.create(follower=self.other, following=self.author)
+        for index in range(3):
+            make_comment(self.post, self.commenter, body=f"Comment {index}")
+        self.client.force_login(self.other)
+
+        response = self.client.get(reverse("feed:following"))
+
+        post = response.context["posts"][0]
+        self.assertEqual(post.comment_count, 3)
+        self.assertContains(response, "3 comments")
+
+    def test_detail_card_count_matches_comment_section_heading(self):
+        make_comment(self.post, self.commenter, body="One")
+        make_comment(self.post, self.other, body="Two")
+
+        response = self.client.get(self.detail_url)
+
+        post = response.context["post"]
+        self.assertEqual(post.comment_count, 2)
+        self.assertContains(response, "2 comments")
+        self.assertContains(response, "Comments (2)")
