@@ -942,6 +942,7 @@ a:hover {
   font-size: 1.65rem;
   font-weight: 700;
   line-height: 1;
+  text-decoration: none;
   text-transform: uppercase;
 }
 
@@ -991,6 +992,40 @@ a:hover {
   margin: 0;
   font-size: 0.95rem;
   overflow-wrap: anywhere;
+}
+
+.profile-follow-form {
+  margin-top: 1rem;
+}
+
+.follow-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.55rem;
+  margin: 1rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.follow-stats a {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.follow-stats a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.follow-stats-sep {
+  color: var(--ink-faint);
+}
+
+.follow-form {
+  display: inline-flex;
+  margin: 0;
 }
 
 .profile-bio {
@@ -1048,6 +1083,33 @@ a:hover {
 
 .feed-header > div {
   flex: 1 1 18rem;
+}
+
+.feed-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.feed-tab {
+  margin-bottom: -1px;
+  padding: 0.55rem 0.95rem;
+  border-bottom: 2px solid transparent;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.feed-tab:hover {
+  color: var(--ink);
+}
+
+.feed-tab.is-active {
+  border-bottom-color: var(--accent);
+  color: var(--ink);
 }
 
 .feed-list {
@@ -1240,6 +1302,48 @@ a:hover {
 
 .post-delete-form .button-danger {
   border-color: var(--warning-border);
+}
+
+/* Follow lists ---------------------------------------------------------- */
+
+.people-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.person-row {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.9rem 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.person-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.person-name {
+  font-weight: 700;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.person-name:hover {
+  text-decoration: underline;
+}
+
+.avatar-small {
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 0.8rem;
+  font-size: 1.05rem;
 }
 
 /* Courses --------------------------------------------------------------- */

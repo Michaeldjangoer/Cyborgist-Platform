@@ -1,0 +1,8 @@
+{% load social_tags %}
+{% followers_count profile_user as followers_total %}
+{% following_count profile_user as following_total %}
+<p class="follow-stats">
+  <a href="{% url 'social:followers_list' profile_user.username %}">{{ followers_total }} follower{{ followers_total|pluralize }}</a>
+  <span class="follow-stats-sep" aria-hidden="true">&middot;</span>
+  <a href="{% url 'social:following_list' profile_user.username %}">{{ following_total }} following</a>
+</p>

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load social_tags %}
 
 {% block title %}{{ profile_user.username }} — Cyborgist{% endblock %}
 {% block meta_description %}Public profile of {{ profile_user.username }} on Cyborgist.{% endblock %}
@@ -22,6 +23,17 @@
           <p class="profile-handle">Member since {{ profile_user.date_joined|date:"F j, Y" }}</p>
         </div>
       </div>
+
+      {% include "social/_follow_stats.html" with profile_user=profile_user %}
+
+      {% if user.is_authenticated and user.pk != profile_user.pk %}
+      {% is_following user profile_user as viewer_follows %}
+      <form class="follow-form profile-follow-form" method="post" action="{% url 'social:follow_toggle' profile_user.username %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+        <button class="button {% if viewer_follows %}button-secondary{% else %}button-primary{% endif %}" type="submit" aria-label="{% if viewer_follows %}Unfollow{% else %}Follow{% endif %} {{ profile_user.username }}">{% if viewer_follows %}Unfollow{% else %}Follow{% endif %}</button>
+      </form>
+      {% endif %}
 
       <h3 class="profile-section-title">Bio</h3>
       <p class="profile-bio">{% if profile_user.profile.bio %}{{ profile_user.profile.bio }}{% else %}<span class="muted">No bio yet.</span>{% endif %}</p>

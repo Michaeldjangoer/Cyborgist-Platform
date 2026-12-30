@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+
+{% block title %}Followers of {{ profile_user.username }} — Cyborgist{% endblock %}
+{% block meta_description %}Members who follow {{ profile_user.username }} on Cyborgist.{% endblock %}
+
+{% block content %}
+<section class="page-hero">
+  <div class="container narrow">
+    <p class="eyebrow">Follow</p>
+    <h1 class="page-title">Followers</h1>
+    <p class="page-lead">Members who follow <a href="{% url 'accounts:profile_public' profile_user.username %}">{{ profile_user.username }}</a> on Cyborgist.</p>
+    {% include "social/_follow_stats.html" with profile_user=profile_user %}
+  </div>
+</section>
+
+<section class="section section-tight">
+  <div class="container narrow">
+    {% if follows %}
+    <ul class="people-list">
+      {% for follow in follows %}
+      {% with person=follow.follower %}
+      <li class="person-row">
+        <a class="avatar avatar-small" href="{% url 'accounts:profile_public' person.username %}" aria-hidden="true" tabindex="-1">{{ person.username|slice:":1" }}</a>
+        <div class="person-info">
+          <a class="person-name" href="{% url 'accounts:profile_public' person.username %}">{{ person.username }}</a>
+        </div>
+        {% if user.is_authenticated and user.pk != person.pk %}
+        <form class="follow-form" method="post" action="{% url 'social:follow_toggle' person.username %}">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{{ request.get_full_path }}">
+          <button class="button button-small {% if person.pk in following_ids %}button-secondary{% else %}button-primary{% endif %}" type="submit" aria-label="{% if person.pk in following_ids %}Unfollow{% else %}Follow{% endif %} {{ person.username }}">{% if person.pk in following_ids %}Unfollow{% else %}Follow{% endif %}</button>
+        </form>
+        {% endif %}
+      </li>
+      {% endwith %}
+      {% endfor %}
+    </ul>
+
+    {% if page_obj.has_other_pages %}
+    <nav class="pagination" aria-label="Follower pages">
+      {% if page_obj.has_previous %}
+      <a class="pagination-link" href="?page={{ page_obj.previous_page_number }}">Previous</a>
+      {% else %}
+      <span class="pagination-link is-disabled">Previous</span>
+      {% endif %}
+      <span class="pagination-status">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+      {% if page_obj.has_next %}
+      <a class="pagination-link" href="?page={{ page_obj.next_page_number }}">Next</a>
+      {% else %}
+      <span class="pagination-link is-disabled">Next</span>
+      {% endif %}
+    </nav>
+    {% endif %}
+    {% else %}
+    <div class="empty-state">
+      <p class="empty-text">No followers yet.</p>
+    </div>
+    {% endif %}
+
+    <p class="detail-back">
+      <a class="button button-secondary" href="{% url 'accounts:profile_public' profile_user.username %}">Back to profile</a>
+    </p>
+  </div>
+</section>
+{% endblock %}
