@@ -2,7 +2,7 @@
 
 Cyborgist is an educational social platform focused on six topics: **Art, Science, Technology, Sports, Philosophy, and Personal Development**. Adult content, pornography, and any sexual or nude imagery are not allowed.
 
-This repository holds the modular Django foundation for the project (Phases C0–C7a complete). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
+This repository holds the modular Django foundation for the project (Phases C0–C7 complete). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
 
 ## Live Demo
 
@@ -22,6 +22,7 @@ The demo runs on Render's free tier. See [DEPLOY.md](DEPLOY.md) before going liv
 | C5 | Polish + deploy prep | Done — UI polish, custom 404/500 pages, production security settings, Render config verification, and DEPLOY.md |
 | C6 | Follow system | Done — follow/unfollow toggle, follower and following lists, profile counts, and a personal following feed |
 | C7a | Comments | Done — comments on posts with create/edit/delete permissions, guardrails, and comment counts on feed cards |
+| C7b | Notifications | Done — in-app follow/like/comment notifications, unread badges, mark-read actions, and a notifications list |
 
 ## Tech stack
 
@@ -42,6 +43,7 @@ The demo runs on Render's free tier. See [DEPLOY.md](DEPLOY.md) before going liv
 ├── feed/               # Core feed: Post/Comment/Like models, views, forms, templates, guardrails
 ├── courses/            # Courses MVP: Course/Lesson models, views, forms, templates, guardrails
 ├── social/             # Follow system: Follow model, services, views, templates, tests
+├── notifications/      # In-app notifications: Notification model, services, views, templates, tests
 ├── templates/          # Base template, custom 404/500 pages
 ├── static/css/         # Main stylesheet
 ├── build.sh            # Render build script
@@ -52,7 +54,7 @@ The demo runs on Render's free tier. See [DEPLOY.md](DEPLOY.md) before going liv
 └── ROADMAP.md
 ```
 
-Each feature lives in its own Django app with its own models, views, URLs, templates, and tests. New phases (search, notifications, and so on) should be added as new apps and mounted in `INSTALLED_APPS` and `cyborgist/urls.py` without changing the core.
+Each feature lives in its own Django app with its own models, views, URLs, templates, and tests. New phases (search, and so on) should be added as new apps and mounted in `INSTALLED_APPS` and `cyborgist/urls.py` without changing the core.
 
 Carender and Caromputer are sub-brands with polished placeholder pages only. Their codebases are separate and must not be merged into this repository.
 
@@ -115,6 +117,9 @@ python manage.py createsuperuser
 | `/social/follow/<username>/` | Follow/unfollow toggle (POST only, login required) |
 | `/social/followers/<username>/` | Public list of members who follow a profile (20 per page) |
 | `/social/following/<username>/` | Public list of members a profile follows (20 per page) |
+| `/notifications/` | Signed-in member's notifications, newest first (20 per page) |
+| `/notifications/<int:pk>/read/` | Mark one notification as read (POST only, login required) |
+| `/notifications/mark-all-read/` | Mark all of the member's unread notifications as read (POST only, login required) |
 | `/accounts/signup/` | Create an account |
 | `/accounts/login/` | Login with email or username |
 | `/accounts/logout/` | Logout (POST only) |
@@ -242,6 +247,24 @@ Comments live in the existing `feed` app so they stay attached to posts. A post 
 - Feed and following-feed views annotate `like_count` and `comment_count` with `distinct=True` counts in one query, so post cards show accurate "N likes · N comments" stats linking to the post detail without N+1 queries.
 - Comment threading/replies, comment likes, and edit history are intentionally out of scope for this phase.
 
+## Notifications (Phase C7b)
+
+The new `notifications` app provides in-app notifications when another member follows you, likes your post, or comments on your post. Delivery is in-app only; there are no emails, push notifications, websockets, or background workers.
+
+| URL | Name | Notes |
+|-----|------|-------|
+| `/notifications/` | `notifications:list` | Login required. Lists the signed-in member's notifications newest first, 20 per page. Each row shows the actor, message, timestamp, a link to the target, and "Mark as read" when unread. Unread rows are visually distinct. "Mark all as read" appears at the top when there is unread activity. Empty state: "No notifications yet." |
+| `/notifications/<int:pk>/read/` | `notifications:mark_read` | POST only, login required. Marks one of the member's own notifications as read and redirects back to the list. Other members' notifications return `404`; GET returns `405`. |
+| `/notifications/mark-all-read/` | `notifications:mark_all_read` | POST only, login required. Marks all unread notifications for the signed-in member as read and redirects back to the list. GET returns `405`. |
+
+### Model, services, wiring, and badge
+
+- `Notification` stores `recipient` (`related_name="notifications"`), `actor` (`related_name="acted_notifications"`), a `verb` choice of `follow`, `like`, or `comment`, a `target_url` (up to 500 characters, no generic foreign key), a `message` (up to 300 characters), `is_read`, and `created_at`; it orders newest first. Deleting either user cascades their notifications.
+- `notifications/services.py` holds `notify(recipient, actor, verb, target_url, message)` (returns `None` and skips self-notifications), `unread_count(user)`, `mark_read(notification)`, and `mark_all_read(user)`. Duplicate notifications are allowed for now; deduplication is future polish.
+- Wiring uses explicit service calls rather than signals: `social.services.follow()` notifies the followed member only when a new follow row is created; the new-like branch of the feed like toggle notifies the post author; comment creation notifies the post author with a `#comment-<id>` target. Unliking, unfollowing, comment edits, and comment deletes neither create nor remove historical notifications.
+- The logged-in navigation includes a "Notifications" link with an unread count such as "Notifications (3)" when there is unread activity, hidden at zero. Anonymous visitors do not see the link. The count comes from `notifications.context_processors.unread_notifications` (one count query per request) registered in the project template settings.
+- Notification preferences, deletion, grouping, pagination beyond 20 rows, email/push delivery, and real-time updates are out of scope for this phase.
+
 ## Configuration
 
 Settings are read from environment variables. See [.env.example](.env.example) for a template. The project does not load `.env` files itself; export the variables in your shell or set them in the hosting dashboard.
@@ -265,7 +288,7 @@ When `DJANGO_DEBUG=False` the app refuses to start without a non-default `DJANGO
 python manage.py test
 ```
 
-Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, the Phase C4 sub-brand pages (200 responses, brand names, "Coming soon" badge, one-line description, "Backed by Cyborgist" footer, link back to `/`) and landing sub-brand cards (both names, descriptions, "Explore" links), the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, 5 MB image rejection, author-only POST deletion, like toggling, like race safety (double POST / unique constraint conflict), unique likes across users, redirect safety, and navigation smoke tests, the Phase C3 courses MVP: slug generation/collisions/stability, Course and Lesson models and ordering, published-only listing and pagination, published/unpublished course and lesson visibility, author/superuser management permissions, create/edit/delete flows with POST-only and `403`/`405` handling, form validation (categories, length limits, banned text in course and lesson fields), PNG cover uploads, 5 MB cover rejection, video embed host allowlist (including `youtube-nocookie.com` and `player.vimeo.com`) versus plain links, lazy/fullscreen iframe attributes, the `courses:placeholder` alias, and navigation active states, plus the Phase C5 custom 404/500 pages, the `check --deploy` clean run, and the placeholder profile/landing text updates, plus the Phase C6 follow system: Follow model constraints and ordering, follow service helpers, POST-only toggle behavior (login redirect, 404, 405, self-follow message, safe redirects), follower/following lists with pagination and empty states, the following feed with pagination and query efficiency, profile counts and Follow/Unfollow buttons, and the All/Following feed tabs, plus the Phase C7a comments: model ordering and cascades, form guardrails, comment creation with invalid re-render, author/superuser editing, moderation deletion permissions, detail-page comment controls and empty states, and feed-card comment counts without N+1 queries. The suite has 356 tests; run it with the command above.
+Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, the Phase C4 sub-brand pages (200 responses, brand names, "Coming soon" badge, one-line description, "Backed by Cyborgist" footer, link back to `/`) and landing sub-brand cards (both names, descriptions, "Explore" links), the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, 5 MB image rejection, author-only POST deletion, like toggling, like race safety (double POST / unique constraint conflict), unique likes across users, redirect safety, and navigation smoke tests, the Phase C3 courses MVP: slug generation/collisions/stability, Course and Lesson models and ordering, published-only listing and pagination, published/unpublished course and lesson visibility, author/superuser management permissions, create/edit/delete flows with POST-only and `403`/`405` handling, form validation (categories, length limits, banned text in course and lesson fields), PNG cover uploads, 5 MB cover rejection, video embed host allowlist (including `youtube-nocookie.com` and `player.vimeo.com`) versus plain links, lazy/fullscreen iframe attributes, the `courses:placeholder` alias, and navigation active states, plus the Phase C5 custom 404/500 pages, the `check --deploy` clean run, and the placeholder profile/landing text updates, plus the Phase C6 follow system: Follow model constraints and ordering, follow service helpers, POST-only toggle behavior (login redirect, 404, 405, self-follow message, safe redirects), follower/following lists with pagination and empty states, the following feed with pagination and query efficiency, profile counts and Follow/Unfollow buttons, and the All/Following feed tabs, plus the Phase C7a comments: model ordering and cascades, form guardrails, comment creation with invalid re-render, author/superuser editing, moderation deletion permissions, detail-page comment controls and empty states, and feed-card comment counts without N+1 queries, plus the Phase C7b notifications: model fields/ordering/cascades, notification services and self-notification skipping, mark-read and mark-all-read behavior, explicit wiring for follow/like/comment (unlike/unfollow retain history, no duplicates on repeat follow, no self-notifications), notifications list rendering/pagination/empty state/ownership, mark-read and mark-all-read POST-only views and redirects, nav badge counts and hidden zero state, target URLs per verb, and the single-query context processor. The suite has 408 tests; run it with the command above.
 
 ## Deploying to Render
 
@@ -284,10 +307,11 @@ SQLite is fine for the first demo, but Render's free instances have ephemeral di
 - **Ephemeral media and data:** on Render's free tier, uploaded post images, course covers, and the SQLite database live on an ephemeral filesystem. They reset on every redeploy or restart. This is expected for the demo, not a bug.
 - **Soft moderation only:** the banned-content matcher in `feed/constants.py` is a lightweight word/phrase guardrail. It is not full moderation, and uploaded images are not scanned automatically.
 - **No payments:** courses are free to view; there is no checkout, enrollment, or instructor payout flow.
-- **No email:** there is no email verification, password reset email, or notification email. Accounts use username/email plus password only.
-- **Follows are basic:** follow/unfollow is immediate; follow requests, notifications, blocking, muting, and rate limiting are not included yet. Follows are stored in the same SQLite database as the rest of the local demo.
+- **No email:** there is no email verification, password reset email, push notification, or notification email. Accounts use username/email plus password only.
+- **Follows are basic:** follow/unfollow is immediate; follow requests, blocking, muting, and rate limiting are not included yet. Follows are stored in the same SQLite database as the rest of the local demo.
 - **Comments are flat:** comments are listed oldest first with no threading/replies, comment likes, or edit history. Deletion is permanent.
-- **Not included yet:** search, notifications, instructor roles, and real cloud media storage are planned for later phases (see [ROADMAP.md](ROADMAP.md)).
+- **Notifications are in-app only:** notifications are created for follows, likes, and comments only; there are no email/push/real-time deliveries, preferences, or deletion, and duplicate notifications are allowed.
+- **Not included yet:** search, instructor roles, and real cloud media storage are planned for later phases (see [ROADMAP.md](ROADMAP.md)).
 
 ## Content rules
 
@@ -297,4 +321,4 @@ SQLite is fine for the first demo, but Render's free instances have ephemeral di
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md) for phases C0–C7a (complete) and the later phases.
+See [ROADMAP.md](ROADMAP.md) for phases C0–C7 (complete) and the later phases.
