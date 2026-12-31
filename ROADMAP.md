@@ -63,21 +63,135 @@ All later initial phases are complete. C6-C11 added features without changing th
 - CSS cleanup and organization: documented top-level sections (base, components, pages, responsive); removed confirmed unused legacy empty-state classes; no palette redesign and no frameworks/CDN.
 - Documentation and tests: README C11 section and honest Known Limitations; ROADMAP updated; 23 new C11 regression tests (531 total).
 
-## Post-Roadmap / Future Phases
+## Extended Phases (C12+)
 
-These are candidates after the initial C0-C11 roadmap; none are scheduled yet.
+| Phase | Title | Main Goal | Visible Result |
+|-------|-------|-----------|----------------|
+| **C12a** | Password Reset | Email-based password reset flow using Django built-in auth views | Users can recover forgotten passwords |
+| **C12d** | Comment Likes | Like/unlike comments, consistent with post likes | Comments get lightweight reactions |
+| **C12b** | Moderation System | User reporting + staff review queue + content hiding | Public content can be moderated |
+| **C12c** | Comment Threading | Nested replies to comments (2 levels max) | Discussions become readable |
+| **C12e** | Notification Preferences | Per-user toggles for follow/like/comment notifications | Users control notification noise |
+| **C12f** | Cloud Media Storage | Move uploaded images from local filesystem to cloud storage | Images survive redeploys |
+| **C12g** | Search Ranking + Highlighting | Relevance scoring + match highlighting in search results | Search results become more useful |
 
-- **Password reset:** token-based reset flow with email delivery (requires email backend).
-- **Moderation and user reporting:** report forms, moderation queue, user blocking/muting, image review workflow.
-- **Comment threading and likes:** replies/nesting, comment likes, optional edit history.
-- **Notification preferences:** per-member controls for follows, likes, comments, and email/push delivery settings.
-- **Email notifications:** verification, password reset, and optional activity digests via an email provider.
-- **Search ranking and highlighting:** relevance ordering, result excerpts/highlighting, suggestions, saved searches/history.
-- **Real payments (Stripe?):** paid support tiers or course checkout, webhooks, receipts, and instructor payouts.
-- **Media storage (S3/Cloudinary):** durable cloud storage for post images and course covers that survives Render redeploys.
-- **Render deployment:** run the human steps in [DEPLOY.md](DEPLOY.md) to publish the live demo on Render's free tier and replace the placeholder URL in README.
-- **Two-factor authentication (2FA):** optional TOTP/backup codes for account security.
-- **Real-time notifications/websockets:** live badge updates and background delivery workers.
+**Deferred from initial roadmap:**
+| Phase | Title | Status |
+|-------|-------|--------|
+| **C5-deploy** | Deploy to Render | Deferred — deploy when ready |
+
+### Phase Details
+
+**C12a — Password Reset**
+- **Goal:** Users who forget their password can recover via email-based reset link.
+- **Scope:**
+  - Django built-in password reset views (`PasswordResetView`, `PasswordResetDoneView`, `PasswordResetConfirmView`, `PasswordResetCompleteView`)
+  - 4 page templates (request form, "check your email" confirmation, set-new-password form, success page)
+  - 2 email templates (subject + body, plain text + optional HTML)
+  - URL pattern under `/accounts/password-reset/`
+  - "Forgot password?" link on login page
+  - Local dev: console email backend (`django.core.mail.backends.console.EmailBackend`) — reset link appears in terminal
+  - Env-var switch for real SMTP (documented for future deploy)
+  - Rate limiting: not required this phase (note as future polish)
+- **Tests:** ~20–30 — form validation, view redirects, token generation, email rendering, invalid token handling
+- **Risk:** Low (Django's built-in auth views do 90% of the work)
+- **Known Limitations after:** No rate limiting on reset attempts; no email verification on signup (separate concern)
+
+**C12d — Comment Likes**
+- **Goal:** Lightweight reactions on comments, consistent with post likes.
+- **Scope:**
+  - `CommentLike` model in `feed` app: `comment` FK, `user` FK, `created_at`, unique constraint (one like per user per comment)
+  - Like button on each comment in post detail template
+  - Like count annotation (avoid N+1)
+  - POST-only toggle (like/unlike) — same pattern as post likes
+  - No new URL namespace — under `/feed/comments/<id>/like/` or similar
+- **Tests:** ~15–20 — model constraint, toggle behavior, count accuracy, N+1 check
+- **Risk:** Low (same pattern as C2 post likes)
+- **Known Limitations after:** No like notifications for comments (future polish)
+
+**C12b — Moderation System**
+- **Goal:** Users can report content; staff can review and hide/delete.
+- **Scope:**
+  - New app `moderation`
+  - `Report` model: `reporter` FK, `content_type` (choice: post/comment/course/lesson), `content_id` (int), `reason` (short text), `status` (pending/resolved/dismissed), `created_at`, `resolved_by` FK, `resolved_at`
+  - `is_hidden` boolean field added to `Post`, `Comment`, `Course`, `Lesson` (small migration per app)
+  - Report form on post detail, comment row, course detail, lesson detail ("⚠ Report" link → small form)
+  - Moderation queue at `/moderation/` (staff/superuser only): list of pending reports
+  - Actions: "Hide content" (sets `is_hidden=True`), "Dismiss report", "Delete content"
+  - Hidden content: shows "[Content hidden by moderator]" placeholder; hidden posts excluded from feed/search; hidden courses excluded from list/search
+- **Tests:** ~40–50 — model constraints, report submission, queue permissions, hide/delete actions, hidden content visibility rules, search/feed exclusion
+- **Risk:** Medium (touches multiple apps; visibility rules have edge cases)
+- **Known Limitations after:** No content auto-moderation; no user ban/suspension; reports are one-way (no appeals)
+
+**C12c — Comment Threading**
+- **Goal:** Nested replies to comments (2 levels max — top-level comment + replies).
+- **Scope:**
+  - Add `parent = ForeignKey("self", null=True, blank=True, on_delete=CASCADE, related_name="replies")` to `Comment` (one migration)
+  - Reply button on each comment → inline reply form
+  - Templates render nested (top-level comments + indented replies)
+  - Comment count includes replies
+  - Deleting a parent comment: option A = cascade delete replies; option B = keep with "[deleted]" placeholder (decision at implementation time — recommend A for simplicity)
+- **Tests:** ~30 — parent-child relationship, reply rendering, cascade behavior, notification target URL with reply anchor, N+1 check
+- **Risk:** Medium (template recursion, delete edge cases, notification URLs)
+- **Known Limitations after:** Max 2 levels (no infinite nesting — platform convention)
+
+**C12e — Notification Preferences**
+- **Goal:** Users control which notification types they receive.
+- **Scope:**
+  - `NotificationPreference` model in `notifications` app: `user` FK, `notify_on_follow`, `notify_on_like`, `notify_on_comment` (all booleans, default True)
+  - Settings page at `/notifications/settings/` with checkboxes
+  - `notify()` service checks preference before creating notification
+  - Link to settings from notifications list page
+- **Tests:** ~20 — model defaults, toggle behavior, notify() respects preferences, self-notification still skipped
+- **Risk:** Low (small model, small view, small template)
+- **Known Limitations after:** No per-user mute for specific users; no digest / batch options
+
+**C12f — Cloud Media Storage**
+- **Goal:** Move uploaded images from local `media/` to permanent cloud storage (Cloudinary free tier or AWS S3 free tier).
+- **Scope:**
+  - Add `django-storages` + `boto3` (S3) or `cloudinary` (Cloudinary) to requirements
+  - Configure `DEFAULT_FILE_STORAGE` to use cloud backend when env vars present; fall back to local filesystem for local dev
+  - Env vars for credentials (documented in `.env.example`)
+  - Migration: existing local images can start fresh (no migration required for demo)
+  - Documentation in `README.md` + `DEPLOY.md`
+- **Tests:** ~10 (mostly mocked — don't hit real cloud storage in tests)
+- **Risk:** Medium-High (requires external account setup; could break locally if misconfigured)
+- **Recommended ordering:** Do this AFTER deployment decision (C5-deploy) — local dev doesn't need it
+- **Known Limitations after:** Free tier has storage/bandwidth limits; no CDN optimization
+
+**C12g — Search Ranking + Highlighting**
+- **Goal:** Better search UX — highlight matched text, sort by relevance.
+- **Scope:**
+  - Highlight helper: wrap matched substrings in `<mark>` (safe — HTML-escape the query before matching)
+  - Relevance scoring: title match > body match; exact match > partial
+  - Update search views to use relevance ordering where applicable
+  - Preserve existing `icontains` fallback for simple queries
+- **Tests:** ~15 — highlight output, relevance ordering, special char safety
+- **Risk:** Low (pure view/template logic)
+- **Known Limitations after:** No fuzzy matching; no semantic search; no full-text index
+
+### Recommended Order
+
+1. **C12a (Password Reset)** — biggest real-world gap; low risk; fixes Known Limitation
+2. **C12d (Comment Likes)** — small, consistent with existing pattern; quick win
+3. **C12b (Moderation System)** — essential for public use; larger scope
+4. **C12c (Comment Threading)** — improves discussions; medium scope
+5. **C12e (Notification Preferences)** — reduces notification noise; small
+6. **C12g (Search Ranking + Highlighting)** — UX improvement; low priority
+7. **C12f (Cloud Media Storage)** — defer until deploy decision
+
+### Rules for Extended Phases
+
+Same rules as C0–C11 apply:
+
+- Keep apps separated and focused.
+- Write tests for every new feature.
+- Prefer simple, readable code over premature optimization.
+- Never add adult content or related features.
+- Do not merge Carender or Caromputer codebases.
+- Always leave the architecture open for future expansion.
+- Deployment to Render remains deferred until explicitly requested.
+- Every phase is shipped locally first; deploy is a separate decision.
 
 ## Rules for All Phases
 
