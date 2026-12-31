@@ -1,6 +1,6 @@
 # Cyborgist - Initial Phased Roadmap
 
-*(Expandable - Last updated: December 2026 - C0-C11 complete; C5 public Render deployment deferred)*
+*(Expandable - Last updated: December 2026 - C0-C11 and C12a complete; C5 public Render deployment deferred)*
 
 **Temporary name:** Cyborgist
 
@@ -65,24 +65,32 @@ All later initial phases are complete. C6-C11 added features without changing th
 
 ## Extended Phases (C12+)
 
-| Phase | Title | Main Goal | Visible Result |
-|-------|-------|-----------|----------------|
-| **C12a** | Password Reset | Email-based password reset flow using Django built-in auth views | Users can recover forgotten passwords |
-| **C12d** | Comment Likes | Like/unlike comments, consistent with post likes | Comments get lightweight reactions |
-| **C12b** | Moderation System | User reporting + staff review queue + content hiding | Public content can be moderated |
-| **C12c** | Comment Threading | Nested replies to comments (2 levels max) | Discussions become readable |
-| **C12e** | Notification Preferences | Per-user toggles for follow/like/comment notifications | Users control notification noise |
-| **C12f** | Cloud Media Storage | Move uploaded images from local filesystem to cloud storage | Images survive redeploys |
-| **C12g** | Search Ranking + Highlighting | Relevance scoring + match highlighting in search results | Search results become more useful |
+| Phase | Title | Main Goal | Visible Result | Status |
+|-------|-------|-----------|----------------|--------|
+| **C12a** | Password Reset | Email-based password reset flow using Django built-in auth views | Users can recover forgotten passwords | Complete |
+| **C12d** | Comment Likes | Like/unlike comments, consistent with post likes | Comments get lightweight reactions | Planned |
+| **C12b** | Moderation System | User reporting + staff review queue + content hiding | Public content can be moderated | Planned |
+| **C12c** | Comment Threading | Nested replies to comments (2 levels max) | Discussions become readable | Planned |
+| **C12e** | Notification Preferences | Per-user toggles for follow/like/comment notifications | Users control notification noise | Planned |
+| **C12f** | Cloud Media Storage | Move uploaded images from local filesystem to cloud storage | Images survive redeploys | Planned |
+| **C12g** | Search Ranking + Highlighting | Relevance scoring + match highlighting in search results | Search results become more useful | Planned |
 
 **Deferred from initial roadmap:**
 | Phase | Title | Status |
 |-------|-------|--------|
 | **C5-deploy** | Deploy to Render | Deferred — deploy when ready |
 
+### C12a completion notes
+
+- Built-in Django auth views (`PasswordResetView`, `PasswordResetDoneView`, `PasswordResetConfirmView`, `PasswordResetCompleteView`) wired under `/accounts/password-reset/`; no custom reset logic.
+- Four page templates and two plain-text email templates added; login page links to the reset form; `done/` and `complete/` routes are ordered before the `<uidb64>/<token>/` route.
+- Environment-driven email settings added: console backend by default locally, `DJANGO_EMAIL_BACKEND`/`DJANGO_DEFAULT_FROM_EMAIL` and optional SMTP variables (documented in `.env.example`), no hardcoded credentials.
+- Reset lookups work case-insensitively on the unique email field; unknown/inactive emails get the same confirmation without sending mail; invalid or expired links show a request-new-link message; tokens are single-use.
+- No new models, migrations, apps, or packages. 20 new tests added (551 total); README updated with password reset docs, config, and revised limitations.
+
 ### Phase Details
 
-**C12a — Password Reset**
+**C12a — Password Reset (Complete)**
 - **Goal:** Users who forget their password can recover via email-based reset link.
 - **Scope:**
   - Django built-in password reset views (`PasswordResetView`, `PasswordResetDoneView`, `PasswordResetConfirmView`, `PasswordResetCompleteView`)
@@ -93,7 +101,7 @@ All later initial phases are complete. C6-C11 added features without changing th
   - Local dev: console email backend (`django.core.mail.backends.console.EmailBackend`) — reset link appears in terminal
   - Env-var switch for real SMTP (documented for future deploy)
   - Rate limiting: not required this phase (note as future polish)
-- **Tests:** ~20–30 — form validation, view redirects, token generation, email rendering, invalid token handling
+- **Tests:** 20 implemented (551 total) — form validation, view redirects, token generation, email rendering, invalid token handling
 - **Risk:** Low (Django's built-in auth views do 90% of the work)
 - **Known Limitations after:** No rate limiting on reset attempts; no email verification on signup (separate concern)
 
@@ -172,7 +180,7 @@ All later initial phases are complete. C6-C11 added features without changing th
 
 ### Recommended Order
 
-1. **C12a (Password Reset)** — biggest real-world gap; low risk; fixes Known Limitation
+1. **C12a (Password Reset)** — Complete; biggest real-world gap; low risk; fixes Known Limitation
 2. **C12d (Comment Likes)** — small, consistent with existing pattern; quick win
 3. **C12b (Moderation System)** — essential for public use; larger scope
 4. **C12c (Comment Threading)** — improves discussions; medium scope

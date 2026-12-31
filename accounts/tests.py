@@ -1,7 +1,12 @@
+import re
+from urllib.parse import urlsplit
+
+from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.db import IntegrityError, transaction
 from django.template.defaultfilters import date as date_filter
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from social.models import Follow
@@ -307,6 +312,289 @@ class LogoutTests(TestCase):
 
         self.assertEqual(response.status_code, 405)
         self.assertIn("_auth_user_id", self.client.session)
+
+
+@override_settings(
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    DEFAULT_FROM_EMAIL="Cyborgist <noreply@cyborgist.local>",
+)
+class PasswordResetTests(TestCase):
+    def setUp(self):
+        mail.outbox.clear()
+        self.user = User.objects.create_user(
+            username="ada", email="ada@example.com", password=PASSWORD
+        )
+        self.reset_url = reverse("accounts:password_reset")
+
+    def request_reset(self, email="ada@example.com"):
+        return self.client.post(self.reset_url, {"email": email})
+
+    def reset_link_from_email(self):
+        self.assertEqual(len(mail.outbox), 1)
+        match = re.search(r"https?://\S+", mail.outbox[0].body)
+        self.assertIsNotNone(match)
+        return match.group(0)
+
+    def confirm_url_from_email(self):
+        self.request_reset()
+        link = self.reset_link_from_email()
+        response = self.client.get(link)
+        self.assertEqual(response.status_code, 302)
+        return response.url
+
+    def test_login_page_links_to_password_reset(self):
+        response = self.client.get(reverse("accounts:login"))
+
+        self.assertContains(response, f'href="{self.reset_url}"')
+        self.assertContains(response, "Forgot your password?")
+        self.assertNotContains(response, "Password reset by email is not available yet.")
+
+    def test_password_reset_form_page_renders(self):
+        response = self.client.get(self.reset_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "accounts/password_reset_form.html")
+        self.assertContains(response, "Reset your password")
+        self.assertContains(
+            response,
+            "Enter your email address and we'll send you a link to reset your password.",
+        )
+        self.assertContains(response, 'name="email"')
+        self.assertContains(response, "Send reset link")
+        self.assertContains(response, f'href="{reverse("accounts:login")}"')
+
+    def test_valid_email_sends_password_reset_message(self):
+        response = self.request_reset()
+
+        self.assertRedirects(response, reverse("accounts:password_reset_done"))
+        self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        self.assertEqual(message.to, ["ada@example.com"])
+        self.assertEqual(message.from_email, settings.DEFAULT_FROM_EMAIL)
+        self.assertEqual(message.subject, "Reset your Cyborgist password")
+        self.assertNotIn("\n", message.subject)
+        self.assertIn("Hello ada,", message.body)
+        self.assertIn("reset the password for your Cyborgist account", message.body)
+        self.assertIn("If you did not request a password reset", message.body)
+
+        link = self.reset_link_from_email()
+        self.assertTrue(link.startswith("http://testserver/accounts/password-reset/"))
+
+    def test_unknown_email_redirects_without_sending_email(self):
+        response = self.request_reset("nobody@example.com")
+
+        self.assertRedirects(response, reverse("accounts:password_reset_done"))
+        self.assertEqual(mail.outbox, [])
+
+    def test_inactive_user_gets_no_reset_email(self):
+        self.user.is_active = False
+        self.user.save(update_fields=["is_active"])
+
+        response = self.request_reset()
+
+        self.assertRedirects(response, reverse("accounts:password_reset_done"))
+        self.assertEqual(mail.outbox, [])
+
+    def test_invalid_email_shows_validation_error(self):
+        response = self.request_reset("not-an-email")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "accounts/password_reset_form.html")
+        self.assertIn("email", response.context["form"].errors)
+        self.assertEqual(mail.outbox, [])
+
+    def test_email_lookup_is_case_insensitive(self):
+        response = self.request_reset("ADA@Example.COM")
+
+        self.assertRedirects(response, reverse("accounts:password_reset_done"))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["ada@example.com"])
+
+    def test_done_page_explains_next_step_without_revealing_accounts(self):
+        response = self.client.get(reverse("accounts:password_reset_done"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "accounts/password_reset_done.html")
+        self.assertContains(response, "Check your email")
+        self.assertContains(
+            response,
+            "If an account exists for that email address, we've sent password reset instructions.",
+        )
+        self.assertContains(response, "or the terminal in local development")
+        self.assertContains(response, f'href="{reverse("accounts:login")}"')
+
+    def test_complete_page_confirms_reset_and_links_to_login(self):
+        response = self.client.get(reverse("accounts:password_reset_complete"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "accounts/password_reset_complete.html")
+        self.assertContains(response, "Password reset complete")
+        self.assertContains(
+            response,
+            "Your password has been set. You can now log in with your new password.",
+        )
+        self.assertContains(response, f'href="{reverse("accounts:login")}"')
+        self.assertContains(response, "Go to login")
+
+    def test_reset_link_redirects_to_token_free_url_and_shows_form(self):
+        self.request_reset()
+        link = self.reset_link_from_email()
+
+        redirect = self.client.get(link)
+
+        self.assertEqual(redirect.status_code, 302)
+        token = urlsplit(link).path.rstrip("/").split("/")[-1]
+        self.assertNotIn(token, redirect.url)
+        self.assertTrue(redirect.url.endswith("/set-password/"))
+
+        response = self.client.get(redirect.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "accounts/password_reset_confirm.html")
+        self.assertTrue(response.context["validlink"])
+        self.assertContains(response, 'name="new_password1"')
+        self.assertContains(response, 'name="new_password2"')
+        self.assertContains(response, "Set new password")
+
+    def test_getting_reset_form_does_not_change_password(self):
+        confirm_url = self.confirm_url_from_email()
+
+        self.client.get(confirm_url)
+
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(PASSWORD))
+
+    def test_valid_reset_changes_password_and_redirects_to_complete(self):
+        confirm_url = self.confirm_url_from_email()
+        new_password = "NewStrong!Pass2026"
+
+        response = self.client.post(
+            confirm_url,
+            {"new_password1": new_password, "new_password2": new_password},
+        )
+
+        self.assertRedirects(response, reverse("accounts:password_reset_complete"))
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.check_password(PASSWORD))
+        self.assertTrue(self.user.check_password(new_password))
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_old_password_fails_and_new_password_logs_in_after_reset(self):
+        confirm_url = self.confirm_url_from_email()
+        new_password = "NewStrong!Pass2026"
+        self.client.post(
+            confirm_url,
+            {"new_password1": new_password, "new_password2": new_password},
+        )
+
+        old_login = self.client.post(
+            reverse("accounts:login"),
+            {"username": "ada@example.com", "password": PASSWORD},
+        )
+        self.assertEqual(old_login.status_code, 200)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+        new_login = self.client.post(
+            reverse("accounts:login"),
+            {"username": "ada@example.com", "password": new_password},
+        )
+        self.assertRedirects(new_login, reverse("accounts:profile"))
+        self.assertEqual(int(self.client.session["_auth_user_id"]), self.user.pk)
+
+    def test_mismatched_new_passwords_are_rejected(self):
+        confirm_url = self.confirm_url_from_email()
+
+        response = self.client.post(
+            confirm_url,
+            {
+                "new_password1": "NewStrong!Pass2026",
+                "new_password2": "Different!Pass2026",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("new_password2", response.context["form"].errors)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(PASSWORD))
+
+    def test_weak_new_password_is_rejected(self):
+        confirm_url = self.confirm_url_from_email()
+
+        response = self.client.post(
+            confirm_url,
+            {"new_password1": "12345", "new_password2": "12345"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["form"].errors)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(PASSWORD))
+
+    def test_invalid_token_shows_expired_link_message(self):
+        url = reverse(
+            "accounts:password_reset_confirm",
+            kwargs={"uidb64": "Mg", "token": "invalid-token"},
+        )
+
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "accounts/password_reset_confirm.html")
+        self.assertFalse(response.context["validlink"])
+        self.assertContains(
+            response, "This password reset link is invalid or has expired."
+        )
+        self.assertContains(response, "Please request a new one.")
+        self.assertContains(response, f'href="{self.reset_url}"')
+        self.assertNotContains(response, 'name="new_password1"')
+
+    def test_invalid_uid_shows_expired_link_message(self):
+        url = reverse(
+            "accounts:password_reset_confirm",
+            kwargs={"uidb64": "not-a-valid-uid", "token": "invalid-token"},
+        )
+
+        response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.context["validlink"])
+        self.assertContains(
+            response, "This password reset link is invalid or has expired."
+        )
+        self.assertContains(response, f'href="{self.reset_url}"')
+
+    def test_reset_token_cannot_be_reused_after_password_change(self):
+        self.request_reset()
+        link = self.reset_link_from_email()
+        confirm_url = self.client.get(link).url
+        new_password = "NewStrong!Pass2026"
+        self.client.post(
+            confirm_url,
+            {"new_password1": new_password, "new_password2": new_password},
+        )
+
+        response = self.client.get(link)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.context["validlink"])
+        self.assertContains(
+            response, "This password reset link is invalid or has expired."
+        )
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password(new_password))
+
+    def test_reset_pages_extend_base_with_one_main_landmark(self):
+        response = self.client.get(self.reset_url)
+
+        self.assertContains(response, '<main id="main-content">', count=1)
+        self.assertContains(response, "<h1", count=1)
+        self.assertContains(response, 'class="skip-link"', count=1)
+
+    def test_no_email_is_sent_on_get(self):
+        response = self.client.get(self.reset_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(mail.outbox, [])
 
 
 class ProfileViewTests(TestCase):

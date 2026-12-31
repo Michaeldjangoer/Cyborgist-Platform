@@ -2,7 +2,7 @@
 
 Cyborgist is an educational social platform focused on six topics: **Art, Science, Technology, Sports, Philosophy, and Personal Development**. Adult content, pornography, and any sexual or nude imagery are not allowed.
 
-This repository holds the modular Django foundation for the project (Phases C0-C11 complete; public Render deployment is deferred). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
+This repository holds the modular Django foundation for the project (Phases C0-C11 and C12a complete; public Render deployment is deferred). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
 
 ## Live Demo
 
@@ -27,6 +27,7 @@ Render deployment is deferred; the app is deploy-ready. When ready to go live, f
 | C9 | Instructor Dashboard | Done - `is_instructor` role, gated course creation, instructor dashboard, become-instructor flow, and conditional Dashboard nav link |
 | C10 | Support page | Done - static support page with tier placeholders, FAQ, footer link, and landing CTA; no payments |
 | C11 | UI/UX polish | Done - mobile responsiveness and navigation, accessibility (skip link, focus styles, contrast, labels and errors), consistent dates/empty states/buttons, CSS cleanup, docs, and regression tests |
+| C12a | Password reset | Done - built-in Django password reset views, four templates, plain-text reset email, console backend locally, and env-driven SMTP configuration for later |
 
 ## Tech stack
 
@@ -133,14 +134,18 @@ python manage.py createsuperuser
 | `/accounts/signup/` | Create an account |
 | `/accounts/login/` | Login with email or username |
 | `/accounts/logout/` | Logout (POST only) |
+| `/accounts/password-reset/` | Request a password reset link by email |
+| `/accounts/password-reset/done/` | "Check your email" confirmation |
+| `/accounts/password-reset/<uidb64>/<token>/` | Password reset link from the email |
+| `/accounts/password-reset/complete/` | Password reset success page |
 | `/accounts/profile/` | Own profile (login required) |
 | `/accounts/profile/edit/` | Edit own username and bio (login required) |
 | `/accounts/u/<username>/` | Public profile (never shows email) |
 | `/admin/` | Django admin |
 
-## Auth (Phase C1)
+## Auth (Phases C1 and C12a)
 
-Authentication uses Django's built-in `django.contrib.auth` views and forms with custom templates. No third-party auth packages, social login, email verification, or password reset emails are included yet.
+Authentication uses Django's built-in `django.contrib.auth` views and forms with custom templates. Since Phase C12a, members can request a password reset email; there are still no third-party auth packages, social login, or email verification at sign-up.
 
 ### How the user model works
 
@@ -155,6 +160,10 @@ Login accepts **either an email address or a username** plus password. `EmailOrU
 | `/accounts/signup/` | `accounts:signup` | Custom `SignUpView` + `SignUpForm` (email, username, password1, password2). Auto-logs in, creates the `Profile` via signal, redirects to `/accounts/profile/` |
 | `/accounts/login/` | `accounts:login` | Built-in `LoginView` with `EmailOrUsernameAuthenticationForm`; redirects to `/accounts/profile/` by default |
 | `/accounts/logout/` | `accounts:logout` | Built-in `LogoutView`; POST only (CSRF protected), redirects to `/` |
+| `/accounts/password-reset/` | `accounts:password_reset` | Built-in `PasswordResetView`; accepts an email address and sends a reset link if an active account matches (case-insensitively) |
+| `/accounts/password-reset/done/` | `accounts:password_reset_done` | Built-in `PasswordResetDoneView`; always shows "Check your email" so account existence is not revealed |
+| `/accounts/password-reset/<uidb64>/<token>/` | `accounts:password_reset_confirm` | Built-in `PasswordResetConfirmView`; validates the token, then redirects to a token-free URL showing the new-password form. Invalid or expired links show a request-new-link message |
+| `/accounts/password-reset/complete/` | `accounts:password_reset_complete` | Built-in `PasswordResetCompleteView`; confirms the password was set and links to login |
 | `/accounts/profile/` | `accounts:profile` | Own profile: username, email, bio, joined date (`LoginRequiredMixin`) |
 | `/accounts/profile/edit/` | `accounts:profile_edit` | Edit username and bio (`LoginRequiredMixin`) |
 | `/accounts/u/<username>/` | `accounts:profile_public` | Public profile: username, bio, joined date only; email is never shown |
@@ -162,6 +171,21 @@ Login accepts **either an email address or a username** plus password. `EmailOrU
 Settings: `LOGIN_URL = "/accounts/login/"`, `LOGIN_REDIRECT_URL = "/accounts/profile/"`, `LOGOUT_REDIRECT_URL = "/"`.
 
 Profile data lives on `accounts.Profile` (`display_name`, `bio` up to 500 characters, timestamps); a profile is created automatically for every new user. The base navigation switches between "Sign up / Login" and "Profile / Logout" depending on whether the visitor is signed in. Logout is a POST form because Django 5's `LogoutView` rejects GET requests.
+
+### Password reset (Phase C12a)
+
+Password reset uses Django's built-in auth views and `PasswordResetForm` with no custom reset logic. The login page links to "Forgot your password?", and the four templates in `accounts/templates/accounts/` extend `base.html` using the existing auth form styles. The email templates live in `accounts/templates/accounts/emails/`: a single-line subject and a plain-text body containing the reset link.
+
+Notable behavior:
+
+- A valid email for an active account sends one message; unknown, inactive, or malformed emails never reveal whether an account exists (`done/` renders the same confirmation either way, and malformed input shows a normal form error).
+- Password reset lookups use the unique email field case-insensitively.
+- The `done/` and `complete/` URL patterns are declared before the `<uidb64>/<token>/` pattern so those literal paths are not captured as reset tokens.
+- Reset links are single-use: after a successful password change the old link is invalid, and the new-password form is shown at a token-free `set-password/` URL.
+- Password validation uses Django's configured validators (minimum length, common password, numeric-only, and similarity checks).
+- **Local development:** the default email backend is Django's console backend, so reset emails (including the link) are printed in the `runserver` terminal. No mail server is required.
+- **Future SMTP:** set `DJANGO_EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend` plus `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, and `EMAIL_USE_TLS` when a real mail provider is configured. Credentials are read only from environment variables and are never committed. See [.env.example](.env.example).
+- Rate limiting on reset requests is not included in this phase.
 
 ## Feed (Phase C2)
 
@@ -350,8 +374,17 @@ Settings are read from environment variables. See [.env.example](.env.example) f
 | `DJANGO_SESSION_COOKIE_SECURE` | `True` when `DEBUG=False` | Send session cookie over HTTPS only |
 | `DJANGO_CSRF_COOKIE_SECURE` | `True` when `DEBUG=False` | Send CSRF cookie over HTTPS only |
 | `RENDER_EXTERNAL_HOSTNAME` | set by Render | Added to `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS` automatically |
+| `DJANGO_EMAIL_BACKEND` | `django.core.mail.backends.console.EmailBackend` | Email backend. The default prints reset emails to the terminal in local development; set an SMTP backend when a real mail provider is available |
+| `DJANGO_DEFAULT_FROM_EMAIL` | `Cyborgist <noreply@cyborgist.local>` | Sender address for reset emails |
+| `EMAIL_HOST` | empty | SMTP host; only used with an SMTP backend |
+| `EMAIL_PORT` | `25` | SMTP port; only used with an SMTP backend |
+| `EMAIL_HOST_USER` | empty | SMTP username; only used with an SMTP backend |
+| `EMAIL_HOST_PASSWORD` | empty | SMTP password; only used with an SMTP backend. Never commit a real value |
+| `EMAIL_USE_TLS` | `False` | Enable TLS for SMTP; only used with an SMTP backend |
 
 When `DJANGO_DEBUG=False` the app refuses to start without a non-default `DJANGO_SECRET_KEY`, enables HTTPS redirect, secure cookies, and one-year HSTS (`SECURE_HSTS_SECONDS = 31536000`, include subdomains, preload), and trusts Render's `X-Forwarded-Proto: https` header via `SECURE_PROXY_SSL_HEADER`. `manage.py check --deploy` passes with `DEBUG=False` and a strong secret.
+
+No environment variables are needed for local email: without overrides, password reset messages are printed to the console. SMTP settings are inert until `DJANGO_EMAIL_BACKEND` is switched to an SMTP backend.
 
 ## Running tests
 
@@ -359,7 +392,7 @@ When `DJANGO_DEBUG=False` the app refuses to start without a non-default `DJANGO
 python manage.py test
 ```
 
-Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, the Phase C4 sub-brand pages (200 responses, brand names, "Coming soon" badge, one-line description, "Backed by Cyborgist" footer, link back to `/`) and landing sub-brand cards (both names, descriptions, "Explore" links), the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, 5 MB image rejection, author-only POST deletion, like toggling, like race safety (double POST / unique constraint conflict), unique likes across users, redirect safety, and navigation smoke tests, the Phase C3 courses MVP: slug generation/collisions/stability, Course and Lesson models and ordering, published-only listing and pagination, published/unpublished course and lesson visibility, author/superuser management permissions, create/edit/delete flows with POST-only and `403`/`405` handling, form validation (categories, length limits, banned text in course and lesson fields), PNG cover uploads, 5 MB cover rejection, video embed host allowlist (including `youtube-nocookie.com` and `player.vimeo.com`) versus plain links, lazy/fullscreen iframe attributes, the `courses:placeholder` alias, and navigation active states, plus the Phase C5 custom 404/500 pages, the `check --deploy` clean run, and the placeholder profile/landing text updates, plus the Phase C6 follow system: Follow model constraints and ordering, follow service helpers, POST-only toggle behavior (login redirect, 404, 405, self-follow message, safe redirects), follower/following lists with pagination and empty states, the following feed with pagination and query efficiency, profile counts and Follow/Unfollow buttons, and the All/Following feed tabs, plus the Phase C7a comments: model ordering and cascades, form guardrails, comment creation with invalid re-render, author/superuser editing, moderation deletion permissions, detail-page comment controls and empty states, and feed-card comment counts without N+1 queries, plus the Phase C7b notifications: model fields/ordering/cascades, notification services and self-notification skipping, mark-read and mark-all-read behavior, explicit wiring for follow/like/comment (unlike/unfollow retain history, no duplicates on repeat follow, no self-notifications), notifications list rendering/pagination/empty state/ownership, mark-read and mark-all-read POST-only views and redirects, nav badge counts and hidden zero state, target URLs per verb, and the single-query context processor, plus the Phase C8 search: query parsing (trimming, empty hints, 100-character rejection error, invalid/missing type fallback, GET-only), post/course/user matching and ordering, published-only course visibility for anonymous/author/superuser viewers, user bio search and follower counts, all-view top-five sections and conditional "See all" links, type tabs preserving the query, search form prefill and hidden active tab, pagination links preserving `q`/`type`, page 2 results and 404 handling for invalid pages, nav Search link visibility and active state, and safety checks for special characters, script tags, and SQL injection attempts, plus the Phase C9 instructor role: `is_instructor` defaults, superuser auto-instructor save hook (including `update_fields`), data migration backfill for superusers and existing course authors, instructor-only course creation gate with redirect and message, course-list CTA branching, dashboard stats/own-course listing/ordering/empty state/query efficiency, become-instructor flow, Dashboard nav visibility and active state, unchanged author management of existing courses and lessons, and unchanged search/feed/published-course visibility, plus the Phase C10 support page: anonymous access at `/support/`, heading and intro copy, all three tier cards and descriptions, current Free tier without a button, two disabled "Coming soon" buttons, no payment form or payment SDK references, FAQ contents, bottom free-access note, footer support link and active state, landing-page footer CTA, and absence of the Support link from the main navigation, plus the Phase C11 polish checks: skip link and main landmark on public pages, single `h1`/main smoke tests on public and authenticated pages, accessible names for icon-only controls, matching form label/help/error IDs, search error alert wiring, `alt` text on every template image, accessible button names, active feed tabs, escaped search query summary, shared empty-state component, back-to-top anchors, pagination landmark and disabled states, consistent `F j, Y` dates across feed/comments/courses/search/notifications/dashboard, absence of relative-time filters, focus-visible/skip-link/reduced-motion CSS structure, WCAG AA contrast for light-background text tokens, 44px touch-target styles, JS/no-JS mobile nav CSS and script behavior, stylesheet section documentation and self-containment, removal of legacy empty-state classes, and unchanged follow/like/comment interactions. The suite has 531 tests; run it with the command above.
+Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, the Phase C4 sub-brand pages (200 responses, brand names, "Coming soon" badge, one-line description, "Backed by Cyborgist" footer, link back to `/`) and landing sub-brand cards (both names, descriptions, "Explore" links), the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, 5 MB image rejection, author-only POST deletion, like toggling, like race safety (double POST / unique constraint conflict), unique likes across users, redirect safety, and navigation smoke tests, the Phase C3 courses MVP: slug generation/collisions/stability, Course and Lesson models and ordering, published-only listing and pagination, published/unpublished course and lesson visibility, author/superuser management permissions, create/edit/delete flows with POST-only and `403`/`405` handling, form validation (categories, length limits, banned text in course and lesson fields), PNG cover uploads, 5 MB cover rejection, video embed host allowlist (including `youtube-nocookie.com` and `player.vimeo.com`) versus plain links, lazy/fullscreen iframe attributes, the `courses:placeholder` alias, and navigation active states, plus the Phase C5 custom 404/500 pages, the `check --deploy` clean run, and the placeholder profile/landing text updates, plus the Phase C6 follow system: Follow model constraints and ordering, follow service helpers, POST-only toggle behavior (login redirect, 404, 405, self-follow message, safe redirects), follower/following lists with pagination and empty states, the following feed with pagination and query efficiency, profile counts and Follow/Unfollow buttons, and the All/Following feed tabs, plus the Phase C7a comments: model ordering and cascades, form guardrails, comment creation with invalid re-render, author/superuser editing, moderation deletion permissions, detail-page comment controls and empty states, and feed-card comment counts without N+1 queries, plus the Phase C7b notifications: model fields/ordering/cascades, notification services and self-notification skipping, mark-read and mark-all-read behavior, explicit wiring for follow/like/comment (unlike/unfollow retain history, no duplicates on repeat follow, no self-notifications), notifications list rendering/pagination/empty state/ownership, mark-read and mark-all-read POST-only views and redirects, nav badge counts and hidden zero state, target URLs per verb, and the single-query context processor, plus the Phase C8 search: query parsing (trimming, empty hints, 100-character rejection error, invalid/missing type fallback, GET-only), post/course/user matching and ordering, published-only course visibility for anonymous/author/superuser viewers, user bio search and follower counts, all-view top-five sections and conditional "See all" links, type tabs preserving the query, search form prefill and hidden active tab, pagination links preserving `q`/`type`, page 2 results and 404 handling for invalid pages, nav Search link visibility and active state, and safety checks for special characters, script tags, and SQL injection attempts, plus the Phase C9 instructor role: `is_instructor` defaults, superuser auto-instructor save hook (including `update_fields`), data migration backfill for superusers and existing course authors, instructor-only course creation gate with redirect and message, course-list CTA branching, dashboard stats/own-course listing/ordering/empty state/query efficiency, become-instructor flow, Dashboard nav visibility and active state, unchanged author management of existing courses and lessons, and unchanged search/feed/published-course visibility, plus the Phase C10 support page: anonymous access at `/support/`, heading and intro copy, all three tier cards and descriptions, current Free tier without a button, two disabled "Coming soon" buttons, no payment form or payment SDK references, FAQ contents, bottom free-access note, footer support link and active state, landing-page footer CTA, and absence of the Support link from the main navigation, plus the Phase C11 polish checks: skip link and main landmark on public pages, single `h1`/main smoke tests on public and authenticated pages, accessible names for icon-only controls, matching form label/help/error IDs, search error alert wiring, `alt` text on every template image, accessible button names, active feed tabs, escaped search query summary, shared empty-state component, back-to-top anchors, pagination landmark and disabled states, consistent `F j, Y` dates across feed/comments/courses/search/notifications/dashboard, absence of relative-time filters, focus-visible/skip-link/reduced-motion CSS structure, WCAG AA contrast for light-background text tokens, 44px touch-target styles, JS/no-JS mobile nav CSS and script behavior, stylesheet section documentation and self-containment, removal of legacy empty-state classes, and unchanged follow/like/comment interactions, plus the Phase C12a password reset checks: login page reset link, reset form/done/complete pages, reset email delivery and single-line subject, case-insensitive email lookup, unknown/inactive/invalid email behavior, token-free redirect and valid reset form, successful password change and login with the new password, mismatched/weak password rejection, invalid token/uid and token reuse handling, no password change on GET, and one main landmark on reset pages. The suite has 551 tests; run it with the command above.
 
 ## Deploying to Render
 
@@ -377,8 +410,8 @@ SQLite is fine for the first demo, but Render's free instances have ephemeral di
 
 - **Render deployment is deferred:** the app is deploy-ready, but no public demo is live yet. The URL above is a placeholder; follow [DEPLOY.md](DEPLOY.md) when ready. On Render's free tier the SQLite database would be ephemeral and reset on redeploy or restart.
 - **Local-only media:** post images and course covers are stored on the local `media/` filesystem (served by Django in development). There is no S3, Cloudinary, or other cloud storage backend yet, so uploads do not survive a Render redeploy.
-- **No email:** there is no email verification, password reset email, notification email, or digest. Accounts use username/email plus password only.
-- **No password reset or 2FA:** the login page notes that password reset by email is not available yet, and there is no two-factor authentication.
+- **Limited email:** password reset messages are the only emails sent. There is no email verification at sign-up, notification email, or digest. In local development reset messages print to the terminal via the console backend; real delivery requires configuring an SMTP backend and credentials.
+- **No 2FA or reset rate limiting:** there is no two-factor authentication, and password reset requests are not rate limited yet.
 - **No real payments:** the support page is a placeholder only; courses are free to view, and there is no checkout, enrollment, subscription billing, or instructor payout flow.
 - **No moderation or user reporting:** the banned-content matcher in `feed/constants.py` is a lightweight word/phrase guardrail, not full moderation. Uploaded images are not scanned automatically, and there is no reporting flow, review queue, user blocking, or muting.
 - **Flat comments, no comment likes:** comments are listed oldest first with no threading/replies, comment likes, or edit history. Deletion is permanent.
@@ -396,4 +429,4 @@ SQLite is fine for the first demo, but Render's free instances have ephemeral di
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md) for phases C0-C11 (complete; public Render deployment deferred) and the post-roadmap future phases.
+See [ROADMAP.md](ROADMAP.md) for phases C0-C11 (complete; public Render deployment deferred) and the extended C12+ phases (C12a complete; the remaining phases are planned).
