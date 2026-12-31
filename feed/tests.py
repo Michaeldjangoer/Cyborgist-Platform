@@ -29,7 +29,7 @@ from .forms import (
     MAX_IMAGE_SIZE_BYTES,
     CommentForm,
 )
-from .models import Comment, Like, Post
+from .models import Comment, CommentLike, Like, Post
 
 User = get_user_model()
 
@@ -1620,3 +1620,321 @@ class FeedNotificationWiringTests(TestCase):
         )
 
         self.assertEqual(Notification.objects.count(), 1)
+
+
+class CommentLikeModelTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.commenter = make_user("grace")
+        self.other = make_user("linus")
+        self.post = make_post(self.author)
+        self.comment = make_comment(self.post, self.commenter)
+
+    def test_comment_like_can_be_created(self):
+        like = CommentLike.objects.create(comment=self.comment, user=self.other)
+
+        self.assertEqual(like.comment, self.comment)
+        self.assertEqual(like.user, self.other)
+        self.assertIsNotNone(like.created_at)
+        self.assertEqual(list(self.comment.likes.all()), [like])
+        self.assertEqual(list(self.other.comment_likes.all()), [like])
+
+    def test_unique_constraint_prevents_duplicate_comment_like(self):
+        CommentLike.objects.create(comment=self.comment, user=self.other)
+
+        with transaction.atomic():
+            with self.assertRaises(IntegrityError):
+                CommentLike.objects.create(comment=self.comment, user=self.other)
+
+        self.assertEqual(
+            CommentLike.objects.filter(comment=self.comment, user=self.other).count(), 1
+        )
+
+    def test_str_representation(self):
+        like = CommentLike.objects.create(comment=self.comment, user=self.other)
+
+        self.assertEqual(
+            str(like),
+            f"{self.other.username} likes comment {self.comment.pk}",
+        )
+
+
+class CommentLikeToggleTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.commenter = make_user("grace")
+        self.other = make_user("linus")
+        self.post = make_post(self.author)
+        self.comment = make_comment(self.post, self.commenter)
+        self.url = reverse("feed:comment_like_toggle", args=[self.comment.pk])
+
+    def test_anonymous_post_redirects_to_login(self):
+        response = self.client.post(self.url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("accounts:login"), response.url)
+        self.assertEqual(CommentLike.objects.count(), 0)
+
+    def test_get_is_not_allowed(self):
+        self.client.force_login(self.other)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 405)
+
+    def test_nonexistent_comment_returns_404(self):
+        self.client.force_login(self.other)
+
+        response = self.client.post(
+            reverse("feed:comment_like_toggle", args=[999999])
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_like_creates_row_and_redirects_to_comment_anchor(self):
+        self.client.force_login(self.other)
+
+        response = self.client.post(self.url)
+
+        self.assertRedirects(
+            response,
+            f"{reverse('feed:detail', args=[self.post.pk])}#comment-{self.comment.pk}",
+            fetch_redirect_response=False,
+        )
+        self.assertEqual(CommentLike.objects.count(), 1)
+        self.assertTrue(
+            CommentLike.objects.filter(comment=self.comment, user=self.other).exists()
+        )
+
+    def test_unlike_removes_row(self):
+        CommentLike.objects.create(comment=self.comment, user=self.other)
+        self.client.force_login(self.other)
+
+        response = self.client.post(self.url)
+
+        self.assertRedirects(
+            response,
+            f"{reverse('feed:detail', args=[self.post.pk])}#comment-{self.comment.pk}",
+            fetch_redirect_response=False,
+        )
+        self.assertEqual(CommentLike.objects.count(), 0)
+
+    def test_same_user_double_like_does_not_create_duplicate(self):
+        self.client.force_login(self.other)
+
+        # Two POSTs toggle like -> unlike; no duplicate row is ever created.
+        self.client.post(self.url)
+        self.client.post(self.url)
+
+        self.assertEqual(
+            CommentLike.objects.filter(comment=self.comment, user=self.other).count(), 0
+        )
+        self.assertEqual(CommentLike.objects.count(), 0)
+
+    def test_different_users_can_like_same_comment(self):
+        CommentLike.objects.create(comment=self.comment, user=self.author)
+        self.client.force_login(self.other)
+
+        self.client.post(self.url)
+
+        self.assertEqual(CommentLike.objects.filter(comment=self.comment).count(), 2)
+
+    def test_race_condition_duplicate_create_is_handled(self):
+        """Concurrent toggle create should not 500 and must not create duplicates."""
+        self.client.force_login(self.other)
+
+        def raise_integrity(*args, **kwargs):
+            # Simulate the race: another request inserted the same row first and
+            # our insert hits the unique constraint.
+            raise IntegrityError
+
+        with patch(
+            "feed.views.CommentLike.objects.create",
+            side_effect=raise_integrity,
+        ):
+            response = self.client.post(self.url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertLessEqual(
+            CommentLike.objects.filter(comment=self.comment, user=self.other).count(), 1
+        )
+
+    def test_toggle_does_not_emit_django_messages(self):
+        self.client.force_login(self.other)
+
+        response = self.client.post(self.url, follow=True)
+
+        self.assertEqual(list(response.context["messages"]), [])
+
+    def test_toggle_does_not_create_notification(self):
+        self.client.force_login(self.other)
+
+        self.client.post(self.url)
+
+        self.assertEqual(Notification.objects.count(), 0)
+
+
+class CommentLikeTemplateTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.commenter = make_user("grace")
+        self.other = make_user("linus")
+        self.post = make_post(self.author)
+        self.comment = make_comment(self.post, self.commenter, body="A liked comment")
+        self.detail_url = reverse("feed:detail", args=[self.post.pk])
+
+    def test_anonymous_sees_like_count_but_not_like_button(self):
+        CommentLike.objects.create(comment=self.comment, user=self.other)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "1 like")
+        self.assertNotContains(response, "Like comment by")
+        self.assertNotContains(
+            response, reverse("feed:comment_like_toggle", args=[self.comment.pk])
+        )
+
+    def test_logged_in_user_sees_like_button_and_count(self):
+        self.client.force_login(self.other)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertContains(response, "0 likes")
+        self.assertContains(
+            response,
+            f'action="{reverse("feed:comment_like_toggle", args=[self.comment.pk])}"',
+        )
+        self.assertContains(response, "Like comment by grace")
+
+    def test_button_shows_unlike_when_user_has_liked(self):
+        CommentLike.objects.create(comment=self.comment, user=self.other)
+        self.client.force_login(self.other)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertContains(response, "Unlike comment by grace")
+        self.assertNotContains(response, "Like comment by grace")
+
+    def test_user_can_like_own_comment(self):
+        self.client.force_login(self.commenter)
+
+        response = self.client.get(self.detail_url)
+        self.assertContains(response, "Like comment by grace")
+
+        toggle = self.client.post(
+            reverse("feed:comment_like_toggle", args=[self.comment.pk])
+        )
+
+        self.assertEqual(toggle.status_code, 302)
+        self.assertTrue(
+            CommentLike.objects.filter(comment=self.comment, user=self.commenter).exists()
+        )
+
+    def test_like_counts_render_per_comment(self):
+        second = make_comment(self.post, self.author, body="Second comment")
+        CommentLike.objects.create(comment=self.comment, user=self.other)
+        CommentLike.objects.create(comment=self.comment, user=self.author)
+        CommentLike.objects.create(comment=second, user=self.other)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertContains(response, "2 likes")
+        self.assertContains(response, "1 like")
+
+    def test_invalid_comment_rerender_preserves_comment_like_state(self):
+        CommentLike.objects.create(comment=self.comment, user=self.other)
+        self.client.force_login(self.other)
+
+        response = self.client.post(
+            reverse("feed:comment_create", args=[self.post.pk]),
+            {"body": "This is porn."},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Unlike comment by grace")
+        self.assertContains(response, "1 like")
+
+
+class CommentLikeQueryTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.commenter = make_user("grace")
+        self.other = make_user("linus")
+        self.post = make_post(self.author)
+
+    def test_post_detail_comment_like_query_count_stays_flat_as_comments_grow(self):
+        for i in range(3):
+            comment = make_comment(self.post, self.commenter, body=f"Comment {i}")
+            if i == 0:
+                CommentLike.objects.create(comment=comment, user=self.other)
+
+        self.client.force_login(self.other)
+        with CaptureQueriesContext(connection) as small:
+            response = self.client.get(reverse("feed:detail", args=[self.post.pk]))
+        self.assertEqual(response.status_code, 200)
+        small_count = len(small)
+
+        for i in range(3, 10):
+            comment = make_comment(self.post, self.commenter, body=f"Comment {i}")
+            if i % 2 == 0:
+                CommentLike.objects.create(comment=comment, user=self.other)
+
+        with CaptureQueriesContext(connection) as large:
+            response = self.client.get(reverse("feed:detail", args=[self.post.pk]))
+        self.assertEqual(response.status_code, 200)
+        large_count = len(large)
+
+        self.assertLessEqual(large_count, small_count + 2)
+
+    def test_post_detail_annotates_comment_like_counts(self):
+        comment = make_comment(self.post, self.commenter)
+        CommentLike.objects.create(comment=comment, user=self.other)
+
+        response = self.client.get(reverse("feed:detail", args=[self.post.pk]))
+
+        comments = response.context["comments"]
+        self.assertEqual(len(comments), 1)
+        self.assertTrue(hasattr(comments[0], "like_count"))
+        self.assertEqual(comments[0].like_count, 1)
+
+    def test_feed_list_comment_count_unchanged_by_comment_likes(self):
+        """Comment likes must not affect post-card comment counts."""
+        comment = make_comment(self.post, self.commenter)
+        CommentLike.objects.create(comment=comment, user=self.other)
+        CommentLike.objects.create(comment=comment, user=self.author)
+
+        response = self.client.get(reverse("feed:list"))
+
+        posts = list(response.context["posts"])
+        self.assertEqual(posts[0].comment_count, 1)
+        # no comment-like aggregate exposed on feed cards
+        self.assertNotContains(response, "comment-like")
+
+
+class CommentLikeIntegrationTests(TestCase):
+    def test_full_comment_like_flow(self):
+        author = make_user("ada")
+        commenter = make_user("grace")
+        liker = make_user("linus")
+        post = make_post(author)
+        comment = make_comment(post, commenter, body="Flow comment")
+        toggle_url = reverse("feed:comment_like_toggle", args=[comment.pk])
+        detail_url = reverse("feed:detail", args=[post.pk])
+
+        self.client.force_login(liker)
+        like_response = self.client.post(toggle_url)
+        self.assertEqual(like_response.status_code, 302)
+        self.assertEqual(CommentLike.objects.filter(comment=comment).count(), 1)
+
+        detail = self.client.get(detail_url)
+        self.assertContains(detail, "1 like")
+        self.assertContains(detail, "Unlike comment by grace")
+
+        unlike_response = self.client.post(toggle_url)
+        self.assertEqual(unlike_response.status_code, 302)
+        self.assertEqual(CommentLike.objects.filter(comment=comment).count(), 0)
+
+        detail_after = self.client.get(detail_url)
+        self.assertContains(detail_after, "0 likes")
+        self.assertContains(detail_after, "Like comment by grace")
