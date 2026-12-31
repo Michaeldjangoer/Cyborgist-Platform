@@ -29,14 +29,25 @@ def _annotated_posts():
 def _post_detail_context(request, post, comment_form=None):
     """Context shared by the post detail page and invalid comment posts."""
     liked_post_ids = set()
-    if request.user.is_authenticated and Like.objects.filter(
-        user=request.user, post=post
-    ).exists():
-        liked_post_ids.add(post.pk)
+    liked_comment_ids = set()
+    if request.user.is_authenticated:
+        if Like.objects.filter(user=request.user, post=post).exists():
+            liked_post_ids.add(post.pk)
+        liked_comment_ids = set(
+            CommentLike.objects.filter(user=request.user, comment__post=post).values_list(
+                "comment_id", flat=True
+            )
+        )
+    comments = list(
+        post.comments.select_related("author").annotate(
+            like_count=Count("likes", distinct=True)
+        )
+    )
     return {
         "post": post,
         "liked_post_ids": liked_post_ids,
-        "comments": list(post.comments.select_related("author")),
+        "liked_comment_ids": liked_comment_ids,
+        "comments": comments,
         "comment_form": comment_form if comment_form is not None else CommentForm(),
     }
 
