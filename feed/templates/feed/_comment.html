@@ -6,9 +6,15 @@
 
   <p class="comment-body">{{ comment.body }}</p>
 
-  {% if user.is_authenticated %}
-  {% if user.pk == comment.author_id or user.pk == post.author_id or user.is_superuser %}
   <footer class="comment-actions">
+    {% if user.is_authenticated %}
+    <form class="like-form" method="post" action="{% url 'feed:comment_like_toggle' comment.pk %}">
+      {% csrf_token %}
+      <button class="button button-secondary button-small" type="submit" aria-label="{% if comment.pk in liked_comment_ids %}Unlike{% else %}Like{% endif %} comment by {{ comment.author.username }}">{% if comment.pk in liked_comment_ids %}Unlike{% else %}Like{% endif %}</button>
+    </form>
+    {% endif %}
+    <span class="like-count">{{ comment.like_count }} {% if comment.like_count == 1 %}like{% else %}likes{% endif %}</span>
+    {% if user.is_authenticated %}
     {% if user.pk == comment.author_id or user.is_superuser %}
     <a class="button button-secondary button-small" href="{% url 'feed:comment_edit' post.pk comment.pk %}">Edit</a>
     {% endif %}
@@ -18,7 +24,6 @@
       <button class="button button-danger button-small" type="submit">Delete</button>
     </form>
     {% endif %}
+    {% endif %}
   </footer>
-  {% endif %}
-  {% endif %}
 </article>
