@@ -1,3 +1,4 @@
+import html
 import os
 import subprocess
 import sys
@@ -150,6 +151,132 @@ class SubBrandPageTests(SimpleTestCase):
                     "A Cyborgist sub-brand. More details coming soon.",
                 )
                 self.assertContains(response, "Backed by Cyborgist")
+
+
+class SupportPageTests(SimpleTestCase):
+    INTRO = (
+        "Cyborgist is a free, modular platform for learning and sharing in "
+        "Art, Science, Technology, Sports, Philosophy, and Personal "
+        "Development. Payments aren't enabled yet — everything you can do "
+        "today is free."
+    )
+
+    def setUp(self):
+        self.url = reverse("core:support")
+        self.response = self.client.get(self.url)
+        self.page = html.unescape(self.response.content.decode("utf-8"))
+
+    def test_support_page_renders_for_anonymous_users_at_support_url(self):
+        self.assertEqual(self.url, "/support/")
+        self.assertEqual(self.response.status_code, 200)
+        self.assertTemplateUsed(self.response, "core/support.html")
+
+    def test_support_page_has_heading_and_intro(self):
+        self.assertIn(
+            '<h1 class="page-title">Support Cyborgist</h1>',
+            self.page,
+        )
+        self.assertIn(self.INTRO, self.page)
+
+    def test_support_page_contains_all_three_tiers_and_descriptions(self):
+        self.assertIn(">Free<", self.page)
+        self.assertIn(">Supporter<", self.page)
+        self.assertIn(">Instructor<", self.page)
+        self.assertEqual(self.page.count('class="support-tier-card"'), 3)
+        self.assertIn(
+            "Everything you can do today: post, follow, comment, like, and "
+            "create courses.",
+            self.page,
+        )
+        self.assertIn("Help keep Cyborgist running. Pricing TBD.", self.page)
+        self.assertIn("Extra tools for course creators. Pricing TBD.", self.page)
+
+    def test_support_page_marks_free_tier_current_without_a_button(self):
+        self.assertIn("Current tier", self.page)
+        self.assertIn("You're on this tier", self.page)
+        free_card = self.page.split('class="support-tier-card"', 1)[1].split(
+            "</article>", 1
+        )[0]
+        self.assertNotIn("<button", free_card)
+
+    def test_support_page_has_two_disabled_coming_soon_buttons(self):
+        self.assertIn("coming soon", self.page.lower())
+        self.assertEqual(
+            self.page.count(
+                'class="button button-secondary support-tier-button" '
+                'type="button" disabled>Coming soon</button>'
+            ),
+            2,
+        )
+
+    def test_support_page_has_no_payment_form_or_payment_sdk_references(self):
+        lowered = self.page.lower()
+        self.assertNotIn("<form", lowered)
+        for term in ("stripe", "paypal", "braintree", "square", "checkout"):
+            with self.subTest(term=term):
+                self.assertNotIn(term, lowered)
+
+    def test_support_page_contains_faq_questions_and_answers(self):
+        for text in (
+            "Why isn't payment enabled yet?",
+            "We're finishing the core platform first. Payments will be added "
+            "in a future phase.",
+            "Will there be a free tier?",
+            "Yes. Everything you can do today will remain free.",
+            "When will payment be available?",
+            "Not scheduled yet. Follow the project for updates.",
+        ):
+            with self.subTest(text=text):
+                self.assertIn(text, self.page)
+        self.assertEqual(self.page.count("<details"), 3)
+
+    def test_support_page_contains_bottom_free_access_note(self):
+        self.assertIn(
+            "All content on Cyborgist is free to access during the current "
+            "phase.",
+            self.page,
+        )
+
+    def test_footer_support_link_is_active_on_support_page(self):
+        self.assertEqual(self.page.count('href="/support/"'), 1)
+        self.assertIn(
+            '<a class="is-active" aria-current="page" '
+            'href="/support/">Support Cyborgist</a>',
+            self.page,
+        )
+
+    def test_footer_support_link_is_present_and_inactive_on_other_pages(self):
+        response = self.client.get(reverse("core:home"))
+        page = html.unescape(response.content.decode("utf-8"))
+
+        self.assertIn(
+            '<a href="/support/">Support Cyborgist</a>',
+            page,
+        )
+        self.assertNotIn(
+            'class="is-active" aria-current="page" href="/support/"',
+            page,
+        )
+
+    def test_landing_page_has_footer_support_cta(self):
+        response = self.client.get(reverse("core:home"))
+        page = html.unescape(response.content.decode("utf-8"))
+
+        self.assertEqual(page.count('href="/support/"'), 2)
+        self.assertIn('class="landing-support"', page)
+        self.assertIn(
+            '<a href="/support/">Support Cyborgist '
+            '<span aria-hidden="true">→</span></a>',
+            page,
+        )
+
+    def test_main_navigation_does_not_include_support_link(self):
+        nav = self.page.split('<nav class="site-nav"', 1)[1].split(
+            "</nav>", 1
+        )[0]
+
+        self.assertNotIn("/support/", nav)
+        self.assertNotIn("Support Cyborgist", nav)
 
 
 class ErrorPageTests(SimpleTestCase):
