@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+
+{% block title %}Instructor Dashboard - Cyborgist{% endblock %}
+{% block meta_description %}Manage your Cyborgist courses, lessons, and publishing status.{% endblock %}
+
+{% block content %}
+<section class="page-hero">
+  <div class="container narrow">
+    <div class="feed-header">
+      <div>
+        <p class="eyebrow">Teach</p>
+        <h1 class="page-title">Instructor Dashboard</h1>
+        <p class="page-lead">Manage your courses and lessons, and keep your publishing status up to date.</p>
+      </div>
+      <a class="button button-primary" href="{% url 'courses:create' %}">Create new course</a>
+    </div>
+  </div>
+</section>
+
+<section class="section section-tight">
+  <div class="container narrow">
+    <div class="dashboard-stats">
+      <p class="eyebrow">Quick stats</p>
+      <p class="dashboard-stats-line">{{ total_courses }} courses &middot; {{ total_lessons }} lessons &middot; {{ published_courses }} published</p>
+    </div>
+
+    <div class="dashboard-section-head">
+      <h2 class="section-title">My courses</h2>
+    </div>
+
+    {% if courses %}
+    <ul class="dashboard-course-list">
+      {% for course in courses %}
+      <li class="dashboard-course-row">
+        <div class="dashboard-course-main">
+          <h3 class="dashboard-course-title"><a href="{% url 'courses:detail' course.slug %}">{{ course.title }}</a></h3>
+          <div class="dashboard-course-meta">
+            <span class="course-category">{{ course.get_category_display }}</span>
+            {% if course.is_published %}
+            <span class="dashboard-status dashboard-status-published">Published</span>
+            {% else %}
+            <span class="dashboard-status dashboard-status-draft">Draft</span>
+            {% endif %}
+            <span class="dashboard-course-meta-item">{{ course.lesson_count }} {% if course.lesson_count == 1 %}lesson{% else %}lessons{% endif %}</span>
+            <span class="dashboard-course-meta-item">Updated <time datetime="{{ course.updated_at|date:'c' }}">{{ course.updated_at|date:"F j, Y, g:i a" }}</time></span>
+          </div>
+        </div>
+        <div class="dashboard-course-actions">
+          <a class="button button-secondary button-small" href="{% url 'courses:edit' course.slug %}">Edit</a>
+          <form class="inline-delete-form" method="post" action="{% url 'courses:delete' course.slug %}">
+            {% csrf_token %}
+            <button class="dashboard-delete-link" type="submit">Delete</button>
+          </form>
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <div class="empty-state">
+      <p class="empty-text">You haven't created any courses yet. Create your first course.</p>
+      <a class="button button-primary" href="{% url 'courses:create' %}">Create course</a>
+    </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

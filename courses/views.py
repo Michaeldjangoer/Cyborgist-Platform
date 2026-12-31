@@ -1,11 +1,13 @@
 """Views for the courses MVP: course pages and their ordered lessons."""
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
-from django.db.models import Prefetch, Q
-from django.shortcuts import get_object_or_404, redirect
+from django.db.models import Count, Prefetch, Q
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views import View
+from django.views.decorators.http import require_GET
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
 from .forms import CourseForm, LessonForm
@@ -48,6 +50,34 @@ class CourseListView(ListView):
             .select_related("created_by")
             .order_by("-created_at")
         )
+
+
+@login_required
+@require_GET
+def dashboard(request):
+    """Instructor dashboard listing the signed-in member's own courses."""
+    if not can_create_courses(request.user):
+        messages.info(request, INSTRUCTOR_REQUIRED_MESSAGE)
+        return redirect("courses:become_instructor")
+
+    courses = list(
+        Course.objects.filter(created_by=request.user)
+        .select_related("created_by")
+        .annotate(lesson_count=Count("lessons"))
+        .order_by("-created_at")
+    )
+    total_lessons = sum(course.lesson_count for course in courses)
+    published_courses = sum(1 for course in courses if course.is_published)
+    return render(
+        request,
+        "courses/dashboard.html",
+        {
+            "courses": courses,
+            "total_courses": len(courses),
+            "total_lessons": total_lessons,
+            "published_courses": published_courses,
+        },
+    )
 
 
 class CourseDetailView(DetailView):

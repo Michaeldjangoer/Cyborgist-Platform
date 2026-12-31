@@ -1782,6 +1782,136 @@ a:hover {
   margin: 0;
 }
 
+/* Instructor dashboard -------------------------------------------------- */
+
+.dashboard-stats {
+  padding: 1.25rem 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 24px 60px -48px rgba(16, 24, 29, 0.35);
+}
+
+.dashboard-stats .eyebrow {
+  margin-bottom: 0.35rem;
+}
+
+.dashboard-stats-line {
+  margin: 0;
+  font-size: 1.2rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-section-head {
+  margin: 2rem 0 1rem;
+}
+
+.dashboard-section-head .section-title {
+  margin: 0;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+}
+
+.dashboard-course-list {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dashboard-course-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
+  padding: 1.1rem 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.dashboard-course-main {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.dashboard-course-title {
+  margin: 0 0 0.45rem;
+  font-size: 1.1rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-course-title a {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.dashboard-course-title a:hover {
+  color: var(--accent-strong);
+  text-decoration: underline;
+}
+
+.dashboard-course-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.75rem;
+}
+
+.dashboard-course-meta-item {
+  color: var(--ink-faint);
+  font-size: 0.84rem;
+}
+
+.dashboard-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dashboard-status-published {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.dashboard-status-draft {
+  border: 1px solid var(--warning-border);
+  background: var(--warning-bg);
+  color: #7a2e1d;
+}
+
+.dashboard-course-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.dashboard-delete-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #7a2e1d;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.dashboard-delete-link:hover {
+  color: #b42318;
+}
+
 @media (max-width: 680px) {
   .course-date {
     margin-left: 0;
