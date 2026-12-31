@@ -26,8 +26,8 @@
         <div class="form-field">
           <label for="{{ form.body.id_for_label }}">{{ form.body.label }}</label>
           {{ form.body }}
-          {% if form.body.help_text %}<div class="helptext">{{ form.body.help_text }}</div>{% endif %}
-          {% for error in form.body.errors %}<p class="form-error">{{ error }}</p>{% endfor %}
+          {% if form.body.help_text %}<div class="helptext" id="{{ form.body.auto_id }}_helptext">{{ form.body.help_text }}</div>{% endif %}
+          {% for error in form.body.errors %}<p class="form-error"{% if forloop.first %} id="{{ form.body.auto_id }}_error"{% endif %}>{{ error }}</p>{% endfor %}
         </div>
 
         <div class="form-actions">

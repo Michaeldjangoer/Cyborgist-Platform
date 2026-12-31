@@ -24,9 +24,13 @@
     </form>
 
     {% if search_form.q.errors %}
-    <div class="form-errors search-errors" role="alert">
+    <div class="form-errors search-errors" id="{{ search_form.q.auto_id }}_error" role="alert">
       {% for error in search_form.q.errors %}<p>{{ error }}</p>{% endfor %}
     </div>
+    {% endif %}
+
+    {% if has_query %}
+    <p class="search-query-summary" role="status">Results for '{{ q }}'</p>
     {% endif %}
 
     <nav class="search-tabs" aria-label="Search categories">
@@ -58,7 +62,9 @@
             {% endfor %}
           </div>
           {% else %}
-          <p class="search-section-empty">No matching posts.</p>
+          <div class="empty-state empty-state-compact">
+            <p class="empty-text">No matching posts.</p>
+          </div>
           {% endif %}
         </section>
 
@@ -76,7 +82,9 @@
             {% endfor %}
           </div>
           {% else %}
-          <p class="search-section-empty">No matching courses.</p>
+          <div class="empty-state empty-state-compact">
+            <p class="empty-text">No matching courses.</p>
+          </div>
           {% endif %}
         </section>
 
@@ -94,7 +102,9 @@
             {% endfor %}
           </ul>
           {% else %}
-          <p class="search-section-empty">No matching users.</p>
+          <div class="empty-state empty-state-compact">
+            <p class="empty-text">No matching users.</p>
+          </div>
           {% endif %}
         </section>
       </div>
@@ -148,6 +158,10 @@
         <p class="empty-text">No results for '{{ q }}'. Try a different search.</p>
       </div>
       {% endif %}
+    {% endif %}
+
+    {% if has_query and total_results %}
+    <p class="back-to-top"><a href="#top">Back to top</a></p>
     {% endif %}
   </div>
 </section>

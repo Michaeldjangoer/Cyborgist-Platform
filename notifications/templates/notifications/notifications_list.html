@@ -31,7 +31,7 @@
         <div class="notification-main">
           <a class="notification-actor" href="{% url 'accounts:profile_public' notification.actor.username %}">{{ notification.actor.username }}</a>
           <p class="notification-message"><a href="{{ notification.target_url }}">{{ notification.message }}</a></p>
-          <time class="notification-date" datetime="{{ notification.created_at|date:'c' }}">{{ notification.created_at|date:"F j, Y, g:i a" }}</time>
+          <time class="notification-date" datetime="{{ notification.created_at|date:'c' }}">{{ notification.created_at|date:"F j, Y" }}</time>
         </div>
         {% if not notification.is_read %}
         <form class="notification-read-form" method="post" action="{% url 'notifications:mark_read' notification.pk %}">

@@ -26,7 +26,9 @@
         {% endfor %}
       </div>
       {% else %}
-      <p class="comments-empty">No comments yet.</p>
+      <div class="empty-state empty-state-compact">
+        <p class="empty-text">No comments yet.</p>
+      </div>
       {% endif %}
 
       {% if user.is_authenticated %}
@@ -42,8 +44,8 @@
           <div class="form-field">
             <label for="{{ comment_form.body.id_for_label }}">{{ comment_form.body.label }}</label>
             {{ comment_form.body }}
-            {% if comment_form.body.help_text %}<div class="helptext">{{ comment_form.body.help_text }}</div>{% endif %}
-            {% for error in comment_form.body.errors %}<p class="form-error">{{ error }}</p>{% endfor %}
+            {% if comment_form.body.help_text %}<div class="helptext" id="{{ comment_form.body.auto_id }}_helptext">{{ comment_form.body.help_text }}</div>{% endif %}
+            {% for error in comment_form.body.errors %}<p class="form-error"{% if forloop.first %} id="{{ comment_form.body.auto_id }}_error"{% endif %}>{{ error }}</p>{% endfor %}
           </div>
           <div>
             <button class="button button-primary button-small" type="submit">Post comment</button>

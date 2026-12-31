@@ -2,7 +2,7 @@
   <header class="post-meta">
     <a class="post-author" href="{% url 'accounts:profile_public' post.author.username %}">{{ post.author.username }}</a>
     <span class="post-category">{{ post.get_category_display }}</span>
-    <time class="post-date" datetime="{{ post.created_at|date:'c' }}">{{ post.created_at|date:"F j, Y, g:i a" }}</time>
+    <time class="post-date" datetime="{{ post.created_at|date:'c' }}">{{ post.created_at|date:"F j, Y" }}</time>
   </header>
 
   <p class="post-body">{{ post.body }}</p>

@@ -31,8 +31,8 @@
         <div class="form-field">
           <label for="{{ field.id_for_label }}">{{ field.label }}</label>
           {{ field }}
-          {% if field.help_text %}<div class="helptext">{{ field.help_text|safe }}</div>{% endif %}
-          {% for error in field.errors %}<p class="form-error">{{ error }}</p>{% endfor %}
+          {% if field.help_text %}<div class="helptext" id="{{ field.auto_id }}_helptext">{{ field.help_text|safe }}</div>{% endif %}
+          {% for error in field.errors %}<p class="form-error"{% if forloop.first %} id="{{ field.auto_id }}_error"{% endif %}>{{ error }}</p>{% endfor %}
         </div>
         {% endfor %}
 

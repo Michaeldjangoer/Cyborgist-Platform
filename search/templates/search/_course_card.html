@@ -9,7 +9,11 @@
       <span class="course-category">{{ course.get_category_display }}</span>
       <time class="course-date" datetime="{{ course.created_at|date:'c' }}">{{ course.created_at|date:"F j, Y" }}</time>
     </div>
+    {% if active_type == "all" %}
+    <h3 class="course-card-title"><a href="{% url 'courses:detail' course.slug %}">{{ course.title }}</a></h3>
+    {% else %}
     <h2 class="course-card-title"><a href="{% url 'courses:detail' course.slug %}">{{ course.title }}</a></h2>
+    {% endif %}
     <p class="course-card-text">{{ course.description|truncatechars:140 }}</p>
     <p class="course-card-author">By <a href="{% url 'accounts:profile_public' course.created_by.username %}">{{ course.created_by.username }}</a></p>
   </div>
