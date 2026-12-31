@@ -2,7 +2,7 @@
 
 Cyborgist is an educational social platform focused on six topics: **Art, Science, Technology, Sports, Philosophy, and Personal Development**. Adult content, pornography, and any sexual or nude imagery are not allowed.
 
-This repository holds the modular Django foundation for the project (Phases C0–C8 complete). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
+This repository holds the modular Django foundation for the project (Phases C0-C9 complete). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
 
 ## Live Demo
 
@@ -23,7 +23,8 @@ The demo runs on Render's free tier. See [DEPLOY.md](DEPLOY.md) before going liv
 | C6 | Follow system | Done — follow/unfollow toggle, follower and following lists, profile counts, and a personal following feed |
 | C7a | Comments | Done — comments on posts with create/edit/delete permissions, guardrails, and comment counts on feed cards |
 | C7b | Notifications | Done — in-app follow/like/comment notifications, unread badges, mark-read actions, and a notifications list |
-| C8 | Search | Done — public search across posts, published courses, and members with type tabs, pagination, and a nav link |
+| C8 | Search | Done - public search across posts, published courses, and members with type tabs, pagination, and a nav link |
+| C9 | Instructor Dashboard | Done - `is_instructor` role, gated course creation, instructor dashboard, become-instructor flow, and conditional Dashboard nav link |
 
 ## Tech stack
 
@@ -108,7 +109,9 @@ python manage.py createsuperuser
 | `/feed/<int:post_pk>/comments/<int:comment_pk>/edit/` | Edit a comment (author or superuser) |
 | `/feed/<int:post_pk>/comments/<int:comment_pk>/delete/` | Delete a comment (POST only; comment author, post author, or superuser) |
 | `/courses/` | Public list of published courses (20 per page) |
-| `/courses/new/` | Create a course (login required) |
+| `/courses/new/` | Create a course (login required, instructor or superuser only; others go to `/dashboard/become-instructor/`) |
+| `/dashboard/` | Instructor dashboard: own courses, stats, create/edit/delete links (login required, instructor or superuser) |
+| `/dashboard/become-instructor/` | Enable the instructor role on your account (login required; one POST button) |
 | `/courses/<slug>/` | Course detail and ordered lesson list |
 | `/courses/<slug>/edit/` | Edit a course (login required, author or superuser) |
 | `/courses/<slug>/delete/` | Delete a course (POST only, author or superuser) |
@@ -184,12 +187,12 @@ The `feed` app provides a minimal public feed for short text posts and optional 
 
 ## Courses (Phase C3)
 
-The `courses` app provides a working courses MVP: any signed-in member can create a course, add ordered lessons, and optionally attach YouTube or Vimeo video links. Enrollment, payments, and instructor roles are not part of this phase.
+The `courses` app provides a working courses MVP: signed-in members can add ordered lessons and optionally attach YouTube or Vimeo video links. Since Phase C9, creating a new course requires the instructor role; any signed-in member can enable it for free at `/dashboard/become-instructor/`. Enrollment and payments are not part of these phases.
 
 | URL | Name | Notes |
 |-----|------|-------|
 | `/courses/` | `courses:list` | Public list of published courses, 20 per page, newest first. Each card shows title, category, truncated description, optional cover image, author link, and date. Unpublished courses never appear here. |
-| `/courses/new/` | `courses:create` | Login required. Fields: title, description (max 3000 characters), category, optional cover image, publish checkbox. Redirects to the new course with a "Course created." message. |
+| `/courses/new/` | `courses:create` | Login required, instructor or superuser only. Non-instructors are redirected to `/dashboard/become-instructor/` with "You need to become an instructor to create courses. It's free." Fields: title, description (max 3000 characters), category, optional cover image, publish checkbox. Redirects to the new course with a "Course created." message. |
 | `/courses/<slug>/` | `courses:detail` | Published courses are public. Unpublished courses are visible only to their creator and superusers; everyone else gets `404`. Shows ordered lessons plus Edit/Add lesson/Delete controls for the creator or a superuser. |
 | `/courses/<slug>/edit/` | `courses:edit` | Login required, creator or superuser only. The slug never changes when the title is edited. |
 | `/courses/<slug>/delete/` | `courses:delete` | POST only, creator or superuser only. Non-authors get `403`; GET gets `405` (anonymous requests redirect to login). Redirects to `/courses/` with a "Course deleted." message. |
@@ -288,6 +291,23 @@ The new `search` app adds simple public search across feed posts, published cour
 - Type tabs and the search form preserve the current query; the form keeps the active tab in a hidden `type` field. Empty result sets use "No results for '<q>'. Try a different search."
 - Search suggestions/autocomplete, saved searches, history, analytics, ranking beyond newest/username order, fuzzy matching, and highlighting are out of scope for this phase. Comments, lessons, and notifications are not searched.
 
+## Instructor Dashboard (Phase C9)
+
+Phase C9 adds an instructor role to `accounts.User` and a dashboard for members who teach. Course creation is gated on the role, while editing and deleting existing courses and lessons is unchanged: their author or a superuser can still manage them, even if the author is not currently an instructor.
+
+| URL | Name | Notes |
+|-----|------|-------|
+| `/dashboard/` | `courses:dashboard` | Login required. Non-instructors are redirected to `/dashboard/become-instructor/` with "You need to become an instructor to create courses. It's free." Instructors and superusers see "Instructor Dashboard", quick stats (`X courses · Y lessons · Z published`), a "Create new course" button, and only their own courses (published and drafts, newest first) with title link, category, Published/Draft badge, lesson count, last-updated time, Edit button, and a POST-only Delete form styled as a link. Empty state: "You haven't created any courses yet. Create your first course." with a "Create course" button. The course query uses `select_related("created_by")` and a `Count("lessons")` annotation to avoid N+1 queries. |
+| `/dashboard/become-instructor/` | `courses:become_instructor` | Login required. GET explains the role and shows a single POST button, "Become an instructor". POST sets `is_instructor=True`, saves, and redirects to `/dashboard/` with "You're now an instructor. Create your first course." Instructors and superusers are redirected straight to `/dashboard/`. |
+
+### Role, migrations, and navigation
+
+- `accounts.User.is_instructor` is a `BooleanField(default=False)` added by schema migration `accounts/0002_user_is_instructor.py`. A separate data migration, `accounts/0003_backfill_instructors.py`, marks existing superusers and existing course authors (`courses_created`) as instructors; it is reversible as a no-op because the field is additive.
+- `User.save()` automatically keeps superusers in the instructor role: saving a superuser with `is_instructor=False` sets it to `True` (including when `update_fields` is passed, where `"is_instructor"` is added).
+- The course list page shows "New course" to signed-in instructors/superusers, "Become an instructor" to signed-in non-instructors, and the existing "Login to create" button to anonymous visitors.
+- The main navigation shows a "Dashboard" link only to signed-in instructors/superusers. It is active on `/dashboard/` and `/dashboard/become-instructor/`.
+- No new app or package was added. Enrollment, a student role, analytics, admin approval, revenue features, and public instructor profile pages are out of scope for this phase.
+
 ## Configuration
 
 Settings are read from environment variables. See [.env.example](.env.example) for a template. The project does not load `.env` files itself; export the variables in your shell or set them in the hosting dashboard.
@@ -311,7 +331,7 @@ When `DJANGO_DEBUG=False` the app refuses to start without a non-default `DJANGO
 python manage.py test
 ```
 
-Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, the Phase C4 sub-brand pages (200 responses, brand names, "Coming soon" badge, one-line description, "Backed by Cyborgist" footer, link back to `/`) and landing sub-brand cards (both names, descriptions, "Explore" links), the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, 5 MB image rejection, author-only POST deletion, like toggling, like race safety (double POST / unique constraint conflict), unique likes across users, redirect safety, and navigation smoke tests, the Phase C3 courses MVP: slug generation/collisions/stability, Course and Lesson models and ordering, published-only listing and pagination, published/unpublished course and lesson visibility, author/superuser management permissions, create/edit/delete flows with POST-only and `403`/`405` handling, form validation (categories, length limits, banned text in course and lesson fields), PNG cover uploads, 5 MB cover rejection, video embed host allowlist (including `youtube-nocookie.com` and `player.vimeo.com`) versus plain links, lazy/fullscreen iframe attributes, the `courses:placeholder` alias, and navigation active states, plus the Phase C5 custom 404/500 pages, the `check --deploy` clean run, and the placeholder profile/landing text updates, plus the Phase C6 follow system: Follow model constraints and ordering, follow service helpers, POST-only toggle behavior (login redirect, 404, 405, self-follow message, safe redirects), follower/following lists with pagination and empty states, the following feed with pagination and query efficiency, profile counts and Follow/Unfollow buttons, and the All/Following feed tabs, plus the Phase C7a comments: model ordering and cascades, form guardrails, comment creation with invalid re-render, author/superuser editing, moderation deletion permissions, detail-page comment controls and empty states, and feed-card comment counts without N+1 queries, plus the Phase C7b notifications: model fields/ordering/cascades, notification services and self-notification skipping, mark-read and mark-all-read behavior, explicit wiring for follow/like/comment (unlike/unfollow retain history, no duplicates on repeat follow, no self-notifications), notifications list rendering/pagination/empty state/ownership, mark-read and mark-all-read POST-only views and redirects, nav badge counts and hidden zero state, target URLs per verb, and the single-query context processor, plus the Phase C8 search: query parsing (trimming, empty hints, 100-character rejection error, invalid/missing type fallback, GET-only), post/course/user matching and ordering, published-only course visibility for anonymous/author/superuser viewers, user bio search and follower counts, all-view top-five sections and conditional "See all" links, type tabs preserving the query, search form prefill and hidden active tab, pagination links preserving `q`/`type`, page 2 results and 404 handling for invalid pages, nav Search link visibility and active state, and safety checks for special characters, script tags, and SQL injection attempts. The suite has 450 tests; run it with the command above.
+Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, the Phase C4 sub-brand pages (200 responses, brand names, "Coming soon" badge, one-line description, "Backed by Cyborgist" footer, link back to `/`) and landing sub-brand cards (both names, descriptions, "Explore" links), the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, 5 MB image rejection, author-only POST deletion, like toggling, like race safety (double POST / unique constraint conflict), unique likes across users, redirect safety, and navigation smoke tests, the Phase C3 courses MVP: slug generation/collisions/stability, Course and Lesson models and ordering, published-only listing and pagination, published/unpublished course and lesson visibility, author/superuser management permissions, create/edit/delete flows with POST-only and `403`/`405` handling, form validation (categories, length limits, banned text in course and lesson fields), PNG cover uploads, 5 MB cover rejection, video embed host allowlist (including `youtube-nocookie.com` and `player.vimeo.com`) versus plain links, lazy/fullscreen iframe attributes, the `courses:placeholder` alias, and navigation active states, plus the Phase C5 custom 404/500 pages, the `check --deploy` clean run, and the placeholder profile/landing text updates, plus the Phase C6 follow system: Follow model constraints and ordering, follow service helpers, POST-only toggle behavior (login redirect, 404, 405, self-follow message, safe redirects), follower/following lists with pagination and empty states, the following feed with pagination and query efficiency, profile counts and Follow/Unfollow buttons, and the All/Following feed tabs, plus the Phase C7a comments: model ordering and cascades, form guardrails, comment creation with invalid re-render, author/superuser editing, moderation deletion permissions, detail-page comment controls and empty states, and feed-card comment counts without N+1 queries, plus the Phase C7b notifications: model fields/ordering/cascades, notification services and self-notification skipping, mark-read and mark-all-read behavior, explicit wiring for follow/like/comment (unlike/unfollow retain history, no duplicates on repeat follow, no self-notifications), notifications list rendering/pagination/empty state/ownership, mark-read and mark-all-read POST-only views and redirects, nav badge counts and hidden zero state, target URLs per verb, and the single-query context processor, plus the Phase C8 search: query parsing (trimming, empty hints, 100-character rejection error, invalid/missing type fallback, GET-only), post/course/user matching and ordering, published-only course visibility for anonymous/author/superuser viewers, user bio search and follower counts, all-view top-five sections and conditional "See all" links, type tabs preserving the query, search form prefill and hidden active tab, pagination links preserving `q`/`type`, page 2 results and 404 handling for invalid pages, nav Search link visibility and active state, and safety checks for special characters, script tags, and SQL injection attempts, plus the Phase C9 instructor role: `is_instructor` defaults, superuser auto-instructor save hook (including `update_fields`), data migration backfill for superusers and existing course authors, instructor-only course creation gate with redirect and message, course-list CTA branching, dashboard stats/own-course listing/ordering/empty state/query efficiency, become-instructor flow, Dashboard nav visibility and active state, unchanged author management of existing courses and lessons, and unchanged search/feed/published-course visibility. The suite has 496 tests; run it with the command above.
 
 ## Deploying to Render
 
@@ -335,7 +355,7 @@ SQLite is fine for the first demo, but Render's free instances have ephemeral di
 - **Comments are flat:** comments are listed oldest first with no threading/replies, comment likes, or edit history. Deletion is permanent.
 - **Notifications are in-app only:** notifications are created for follows, likes, and comments only; there are no email/push/real-time deliveries, preferences, or deletion, and duplicate notifications are allowed.
 - **Search is basic:** search covers post bodies, published course titles/descriptions, usernames, and profile bios only. There are no suggestions/autocomplete, saved searches, search history, analytics, fuzzy matching, or result highlighting.
-- **Not included yet:** recommendations, instructor roles, and real cloud media storage are planned for later phases (see [ROADMAP.md](ROADMAP.md)).
+- **Not included yet:** recommendations, enrollment/payments, and real cloud media storage are planned for later phases (see [ROADMAP.md](ROADMAP.md)). Instructor profiles and analytics are not included yet.
 
 ## Content rules
 
@@ -345,4 +365,4 @@ SQLite is fine for the first demo, but Render's free instances have ephemeral di
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md) for phases C0–C8 (complete) and the later phases.
+See [ROADMAP.md](ROADMAP.md) for phases C0-C9 (complete) and the later phases.
