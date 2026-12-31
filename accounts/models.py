@@ -12,6 +12,7 @@ class User(AbstractUser):
     """
 
     email = models.EmailField("email address", unique=True)
+    is_instructor = models.BooleanField(default=False)
 
 
 class Profile(models.Model):
