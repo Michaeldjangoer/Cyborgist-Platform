@@ -2,7 +2,7 @@
 
 Cyborgist is an educational social platform focused on six topics: **Art, Science, Technology, Sports, Philosophy, and Personal Development**. Adult content, pornography, and any sexual or nude imagery are not allowed.
 
-This repository holds the modular Django foundation for the project (Phases C0-C9 complete). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
+This repository holds the modular Django foundation for the project (Phases C0-C10 complete). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
 
 ## Live Demo
 
@@ -25,6 +25,7 @@ The demo runs on Render's free tier. See [DEPLOY.md](DEPLOY.md) before going liv
 | C7b | Notifications | Done — in-app follow/like/comment notifications, unread badges, mark-read actions, and a notifications list |
 | C8 | Search | Done - public search across posts, published courses, and members with type tabs, pagination, and a nav link |
 | C9 | Instructor Dashboard | Done - `is_instructor` role, gated course creation, instructor dashboard, become-instructor flow, and conditional Dashboard nav link |
+| C10 | Support page | Done - static support page with tier placeholders, FAQ, footer link, and landing CTA; no payments |
 
 ## Tech stack
 
@@ -40,7 +41,7 @@ The demo runs on Render's free tier. See [DEPLOY.md](DEPLOY.md) before going liv
 ```text
 .
 ├── cyborgist/          # Project settings, root URLs, WSGI/ASGI entry points
-├── core/               # Landing page, about/rules page, sub-brand pages
+├── core/               # Landing page, about/rules page, support page, sub-brand pages
 ├── accounts/           # Custom user/profile models, auth forms & views, profile pages
 ├── feed/               # Core feed: Post/Comment/Like models, views, forms, templates, guardrails
 ├── courses/            # Courses MVP: Course/Lesson models, views, forms, templates, guardrails
@@ -97,6 +98,7 @@ python manage.py createsuperuser
 |-----|------|
 | `/` | Landing page: overview, allowed topics, live modules, sub-brand links |
 | `/about/` | About Cyborgist and the community content rules |
+| `/support/` | Static support page with placeholder tiers and FAQ (no payments yet) |
 | `/carender/` | Carender sub-brand page |
 | `/caromputer/` | Caromputer sub-brand page |
 | `/feed/` | Public feed of the latest posts (20 per page) |
@@ -308,6 +310,19 @@ Phase C9 adds an instructor role to `accounts.User` and a dashboard for members 
 - The main navigation shows a "Dashboard" link only to signed-in instructors/superusers. It is active on `/dashboard/` and `/dashboard/become-instructor/`.
 - No new app or package was added. Enrollment, a student role, analytics, admin approval, revenue features, and public instructor profile pages are out of scope for this phase.
 
+## Support (Phase C10)
+
+Phase C10 adds a static support page at `/support/` (URL name `core:support`) in the existing `core` app. It is public, has no models, forms, or migrations, and does not integrate any payment provider.
+
+| URL | Name | Notes |
+|-----|------|-------|
+| `/support/` | `core:support` | Public static page. Shows the "Support Cyborgist" heading, the current Free tier, Supporter and Instructor cards marked "Coming soon" with disabled buttons, a short FAQ, and a note that all content is free during the current phase. |
+
+- The page is a placeholder only: no payment SDKs, payment models, checkout forms, or premium gating are included.
+- The site footer includes a "Support Cyborgist" link (not in the main navigation), marked active on `/support/`.
+- The landing page includes a small "Support Cyborgist →" footer link to `/support/`.
+- No pricing, dates, or payment features are promised; the copy stays intentionally non-committal.
+
 ## Configuration
 
 Settings are read from environment variables. See [.env.example](.env.example) for a template. The project does not load `.env` files itself; export the variables in your shell or set them in the hosting dashboard.
@@ -331,7 +346,7 @@ When `DJANGO_DEBUG=False` the app refuses to start without a non-default `DJANGO
 python manage.py test
 ```
 
-Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, the Phase C4 sub-brand pages (200 responses, brand names, "Coming soon" badge, one-line description, "Backed by Cyborgist" footer, link back to `/`) and landing sub-brand cards (both names, descriptions, "Explore" links), the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, 5 MB image rejection, author-only POST deletion, like toggling, like race safety (double POST / unique constraint conflict), unique likes across users, redirect safety, and navigation smoke tests, the Phase C3 courses MVP: slug generation/collisions/stability, Course and Lesson models and ordering, published-only listing and pagination, published/unpublished course and lesson visibility, author/superuser management permissions, create/edit/delete flows with POST-only and `403`/`405` handling, form validation (categories, length limits, banned text in course and lesson fields), PNG cover uploads, 5 MB cover rejection, video embed host allowlist (including `youtube-nocookie.com` and `player.vimeo.com`) versus plain links, lazy/fullscreen iframe attributes, the `courses:placeholder` alias, and navigation active states, plus the Phase C5 custom 404/500 pages, the `check --deploy` clean run, and the placeholder profile/landing text updates, plus the Phase C6 follow system: Follow model constraints and ordering, follow service helpers, POST-only toggle behavior (login redirect, 404, 405, self-follow message, safe redirects), follower/following lists with pagination and empty states, the following feed with pagination and query efficiency, profile counts and Follow/Unfollow buttons, and the All/Following feed tabs, plus the Phase C7a comments: model ordering and cascades, form guardrails, comment creation with invalid re-render, author/superuser editing, moderation deletion permissions, detail-page comment controls and empty states, and feed-card comment counts without N+1 queries, plus the Phase C7b notifications: model fields/ordering/cascades, notification services and self-notification skipping, mark-read and mark-all-read behavior, explicit wiring for follow/like/comment (unlike/unfollow retain history, no duplicates on repeat follow, no self-notifications), notifications list rendering/pagination/empty state/ownership, mark-read and mark-all-read POST-only views and redirects, nav badge counts and hidden zero state, target URLs per verb, and the single-query context processor, plus the Phase C8 search: query parsing (trimming, empty hints, 100-character rejection error, invalid/missing type fallback, GET-only), post/course/user matching and ordering, published-only course visibility for anonymous/author/superuser viewers, user bio search and follower counts, all-view top-five sections and conditional "See all" links, type tabs preserving the query, search form prefill and hidden active tab, pagination links preserving `q`/`type`, page 2 results and 404 handling for invalid pages, nav Search link visibility and active state, and safety checks for special characters, script tags, and SQL injection attempts, plus the Phase C9 instructor role: `is_instructor` defaults, superuser auto-instructor save hook (including `update_fields`), data migration backfill for superusers and existing course authors, instructor-only course creation gate with redirect and message, course-list CTA branching, dashboard stats/own-course listing/ordering/empty state/query efficiency, become-instructor flow, Dashboard nav visibility and active state, unchanged author management of existing courses and lessons, and unchanged search/feed/published-course visibility. The suite has 496 tests; run it with the command above.
+Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, the Phase C4 sub-brand pages (200 responses, brand names, "Coming soon" badge, one-line description, "Backed by Cyborgist" footer, link back to `/`) and landing sub-brand cards (both names, descriptions, "Explore" links), the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, 5 MB image rejection, author-only POST deletion, like toggling, like race safety (double POST / unique constraint conflict), unique likes across users, redirect safety, and navigation smoke tests, the Phase C3 courses MVP: slug generation/collisions/stability, Course and Lesson models and ordering, published-only listing and pagination, published/unpublished course and lesson visibility, author/superuser management permissions, create/edit/delete flows with POST-only and `403`/`405` handling, form validation (categories, length limits, banned text in course and lesson fields), PNG cover uploads, 5 MB cover rejection, video embed host allowlist (including `youtube-nocookie.com` and `player.vimeo.com`) versus plain links, lazy/fullscreen iframe attributes, the `courses:placeholder` alias, and navigation active states, plus the Phase C5 custom 404/500 pages, the `check --deploy` clean run, and the placeholder profile/landing text updates, plus the Phase C6 follow system: Follow model constraints and ordering, follow service helpers, POST-only toggle behavior (login redirect, 404, 405, self-follow message, safe redirects), follower/following lists with pagination and empty states, the following feed with pagination and query efficiency, profile counts and Follow/Unfollow buttons, and the All/Following feed tabs, plus the Phase C7a comments: model ordering and cascades, form guardrails, comment creation with invalid re-render, author/superuser editing, moderation deletion permissions, detail-page comment controls and empty states, and feed-card comment counts without N+1 queries, plus the Phase C7b notifications: model fields/ordering/cascades, notification services and self-notification skipping, mark-read and mark-all-read behavior, explicit wiring for follow/like/comment (unlike/unfollow retain history, no duplicates on repeat follow, no self-notifications), notifications list rendering/pagination/empty state/ownership, mark-read and mark-all-read POST-only views and redirects, nav badge counts and hidden zero state, target URLs per verb, and the single-query context processor, plus the Phase C8 search: query parsing (trimming, empty hints, 100-character rejection error, invalid/missing type fallback, GET-only), post/course/user matching and ordering, published-only course visibility for anonymous/author/superuser viewers, user bio search and follower counts, all-view top-five sections and conditional "See all" links, type tabs preserving the query, search form prefill and hidden active tab, pagination links preserving `q`/`type`, page 2 results and 404 handling for invalid pages, nav Search link visibility and active state, and safety checks for special characters, script tags, and SQL injection attempts, plus the Phase C9 instructor role: `is_instructor` defaults, superuser auto-instructor save hook (including `update_fields`), data migration backfill for superusers and existing course authors, instructor-only course creation gate with redirect and message, course-list CTA branching, dashboard stats/own-course listing/ordering/empty state/query efficiency, become-instructor flow, Dashboard nav visibility and active state, unchanged author management of existing courses and lessons, and unchanged search/feed/published-course visibility, plus the Phase C10 support page: anonymous access at `/support/`, heading and intro copy, all three tier cards and descriptions, current Free tier without a button, two disabled "Coming soon" buttons, no payment form or payment SDK references, FAQ contents, bottom free-access note, footer support link and active state, landing-page footer CTA, and absence of the Support link from the main navigation. The suite has 508 tests; run it with the command above.
 
 ## Deploying to Render
 
@@ -349,7 +364,7 @@ SQLite is fine for the first demo, but Render's free instances have ephemeral di
 
 - **Ephemeral media and data:** on Render's free tier, uploaded post images, course covers, and the SQLite database live on an ephemeral filesystem. They reset on every redeploy or restart. This is expected for the demo, not a bug.
 - **Soft moderation only:** the banned-content matcher in `feed/constants.py` is a lightweight word/phrase guardrail. It is not full moderation, and uploaded images are not scanned automatically.
-- **No payments:** courses are free to view; there is no checkout, enrollment, or instructor payout flow.
+- **No payments:** the support page is a placeholder only; courses are free to view, and there is no checkout, enrollment, or instructor payout flow.
 - **No email:** there is no email verification, password reset email, push notification, or notification email. Accounts use username/email plus password only.
 - **Follows are basic:** follow/unfollow is immediate; follow requests, blocking, muting, and rate limiting are not included yet. Follows are stored in the same SQLite database as the rest of the local demo.
 - **Comments are flat:** comments are listed oldest first with no threading/replies, comment likes, or edit history. Deletion is permanent.
@@ -365,4 +380,4 @@ SQLite is fine for the first demo, but Render's free instances have ephemeral di
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md) for phases C0-C9 (complete) and the later phases.
+See [ROADMAP.md](ROADMAP.md) for phases C0-C10 (complete) and the later phases.
