@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Comment, Like, Post
+from .models import Comment, CommentLike, Like, Post
 
 
 @admin.register(Post)
@@ -28,3 +28,12 @@ class CommentAdmin(admin.ModelAdmin):
     search_fields = ("body", "author__username")
     list_select_related = ("author", "post")
     readonly_fields = ("created_at", "updated_at")
+
+
+@admin.register(CommentLike)
+class CommentLikeAdmin(admin.ModelAdmin):
+    list_display = ("user", "comment", "created_at")
+    list_filter = ("created_at",)
+    search_fields = ("user__username", "comment__body")
+    list_select_related = ("user", "comment")
+    readonly_fields = ("created_at",)

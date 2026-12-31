@@ -87,6 +87,22 @@ class Comment(models.Model):
     def __str__(self):
         return f"{self.body[:40]} - {self.author.username}"
 
+    @property
+    def like_count(self):
+        """Number of likes.
+
+        Detail views annotate ``like_count`` so each comment does not issue a
+        query; the fallback keeps direct model instances convenient to use.
+        """
+        if hasattr(self, "_like_count"):
+            return self._like_count
+        return self.likes.count()
+
+    @like_count.setter
+    def like_count(self, value):
+        # QuerySet.annotate(like_count=...) assigns through setattr().
+        self._like_count = value
+
 
 class Like(models.Model):
     """One like per user per post."""
@@ -113,3 +129,31 @@ class Like(models.Model):
 
     def __str__(self):
         return f"{self.user.username} likes post {self.post_id}"
+
+
+class CommentLike(models.Model):
+    """One like per user per comment."""
+
+    comment = models.ForeignKey(
+        Comment,
+        on_delete=models.CASCADE,
+        related_name="likes",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="comment_likes",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["comment", "user"],
+                name="unique_comment_like_per_user",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.user.username} likes comment {self.comment_id}"
