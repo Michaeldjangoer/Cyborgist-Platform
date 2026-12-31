@@ -1,19 +1,22 @@
 import tempfile
 from datetime import datetime, timedelta, timezone as dt_timezone
+from importlib import import_module
 from io import BytesIO
 from pathlib import Path
 
+from django.apps import apps as django_apps
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.template.loader import get_template
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
+from django.urls import resolve, reverse
 from django.utils import timezone
 from PIL import Image
 
 from feed.constants import POST_CATEGORIES
+from feed.models import Post
 
 from .constants import (
     COURSE_CATEGORIES,
@@ -263,6 +266,10 @@ class CourseListTests(TestCase):
     def setUp(self):
         self.author = make_user("ada")
         self.other = make_user("grace")
+        self.instructor = make_user("teacher", is_instructor=True)
+        self.superuser = make_user(
+            "root", is_staff=True, is_superuser=True
+        )
         self.url = reverse("courses:list")
 
     def test_empty_state_for_anonymous_users(self):
@@ -274,9 +281,11 @@ class CourseListTests(TestCase):
         self.assertContains(response, f'href="{reverse("accounts:login")}"')
         self.assertNotContains(response, reverse("courses:create"))
         self.assertNotContains(response, "New course")
+        self.assertNotContains(response, reverse("courses:become_instructor"))
+        self.assertNotContains(response, "Become an instructor")
 
-    def test_logged_in_empty_state_offers_new_course_button(self):
-        self.client.force_login(self.author)
+    def test_instructor_empty_state_offers_new_course_button(self):
+        self.client.force_login(self.instructor)
 
         response = self.client.get(self.url)
 
@@ -284,14 +293,49 @@ class CourseListTests(TestCase):
         self.assertContains(response, f'href="{reverse("courses:create")}"')
         self.assertContains(response, "New course")
 
-    def test_new_course_button_shown_with_courses_for_logged_in_users(self):
-        make_course(self.author)
-        self.client.force_login(self.author)
+    def test_instructor_sees_new_course_button_with_courses(self):
+        make_course(self.instructor)
+        self.client.force_login(self.instructor)
 
         response = self.client.get(self.url)
 
         self.assertContains(response, f'href="{reverse("courses:create")}"')
         self.assertContains(response, "New course")
+
+    def test_non_instructor_empty_state_offers_become_instructor_link(self):
+        self.client.force_login(self.author)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(response, "No courses yet. Be the first to create one.")
+        self.assertContains(
+            response, f'href="{reverse("courses:become_instructor")}"'
+        )
+        self.assertContains(response, "Become an instructor")
+        self.assertNotContains(response, reverse("courses:create"))
+        self.assertNotContains(response, "New course")
+
+    def test_non_instructor_with_courses_sees_become_instructor_link(self):
+        make_course(self.author)
+        self.client.force_login(self.author)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(
+            response, f'href="{reverse("courses:become_instructor")}"'
+        )
+        self.assertContains(response, "Become an instructor")
+        self.assertNotContains(response, reverse("courses:create"))
+        self.assertNotContains(response, "New course")
+
+    def test_superuser_sees_new_course_button(self):
+        self.client.force_login(self.superuser)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(response, f'href="{reverse("courses:create")}"')
+        self.assertContains(response, "New course")
+        self.assertNotContains(response, reverse("courses:become_instructor"))
 
     def test_only_published_courses_are_listed(self):
         published = make_course(self.author, title="Public Course", is_published=True)
@@ -574,8 +618,9 @@ class CourseDetailTests(TestCase):
 
 class CourseCreateTests(TestCase):
     def setUp(self):
-        self.author = make_user("ada")
+        self.author = make_user("ada", is_instructor=True)
         self.other = make_user("grace")
+        self.superuser = make_user("root", is_staff=True, is_superuser=True)
         self.url = reverse("courses:create")
 
     def test_anonymous_users_are_redirected_to_login(self):
@@ -802,22 +847,57 @@ class CourseCreateTests(TestCase):
         self.assertRedirects(response, course.get_absolute_url())
         self.assertEqual(course.created_by, self.author)
 
-    def test_any_logged_in_member_can_create_a_course(self):
+    def test_non_instructor_is_redirected_to_become_instructor(self):
         self.client.force_login(self.other)
+        become_url = reverse("courses:become_instructor")
+
+        get_response = self.client.get(self.url)
+        post_response = self.client.post(
+            self.url,
+            {
+                "title": "Member Course",
+                "description": "Only instructors can create courses.",
+                "category": "technology",
+                "is_published": "on",
+            },
+        )
+
+        self.assertRedirects(get_response, become_url)
+        self.assertRedirects(post_response, become_url)
+        self.assertEqual(Course.objects.count(), 0)
+
+        followed = self.client.get(self.url, follow=True)
+        self.assertEqual(followed.status_code, 200)
+        self.assertEqual(
+            [str(message) for message in followed.context["messages"]],
+            ["You need to become an instructor to create courses. It's free."],
+        )
+
+    def test_superuser_can_access_create_form(self):
+        self.client.force_login(self.superuser)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "courses/course_form.html")
+        self.assertContains(response, "New course")
+
+    def test_superuser_can_create_a_course(self):
+        self.client.force_login(self.superuser)
 
         response = self.client.post(
             self.url,
             {
-                "title": "Member Course",
-                "description": "Any logged-in member can create a course.",
-                "category": "technology",
+                "title": "Admin Course",
+                "description": "A superuser can create a course.",
+                "category": "science",
                 "is_published": "on",
             },
         )
 
         course = Course.objects.get()
         self.assertRedirects(response, course.get_absolute_url())
-        self.assertEqual(course.created_by, self.other)
+        self.assertEqual(course.created_by, self.superuser)
 
     def test_uploading_png_cover_saves_image_and_renders_it(self):
         self.client.force_login(self.author)
@@ -1973,7 +2053,7 @@ class LessonVideoRenderTests(TestCase):
 
 class CourseNavigationAndUrlTests(TestCase):
     def setUp(self):
-        self.author = make_user("ada")
+        self.author = make_user("ada", is_instructor=True)
         self.course = make_course(self.author, title="Intro to Astronomy")
 
     def test_navigation_has_courses_link_for_anonymous_users(self):
@@ -2080,3 +2160,631 @@ class CourseNavigationAndUrlTests(TestCase):
         ):
             with self.subTest(template=template_name):
                 self.assertIsNotNone(get_template(template_name))
+
+
+def run_instructor_backfill():
+    """Run the Phase C9 data migration function against current test data."""
+    migration = import_module("accounts.migrations.0003_backfill_instructors")
+    migration.mark_existing_instructors(django_apps, None)
+
+
+class InstructorRoleModelTests(TestCase):
+    def test_new_user_is_not_an_instructor_by_default(self):
+        user = make_user("member")
+
+        self.assertFalse(user.is_instructor)
+        self.assertFalse(User._meta.get_field("is_instructor").default)
+
+    def test_create_superuser_sets_is_instructor_true(self):
+        admin = User.objects.create_superuser(
+            username="root",
+            email="root@example.com",
+            password="a-strong-password-123",
+        )
+
+        self.assertTrue(admin.is_superuser)
+        self.assertTrue(admin.is_instructor)
+
+    def test_save_sets_instructor_for_superuser_without_flag(self):
+        user = make_user("promoted")
+        user.is_superuser = True
+        user.is_instructor = False
+
+        user.save()
+        user.refresh_from_db()
+
+        self.assertTrue(user.is_instructor)
+
+    def test_save_update_fields_also_persists_instructor_for_superuser(self):
+        user = make_user("partial")
+        user.is_superuser = True
+        user.is_instructor = False
+
+        user.save(update_fields=["is_superuser"])
+        user.refresh_from_db()
+
+        self.assertTrue(user.is_superuser)
+        self.assertTrue(user.is_instructor)
+
+    def test_saving_regular_member_does_not_grant_instructor(self):
+        user = make_user("regular")
+        user.first_name = "Regular"
+
+        user.save()
+        user.refresh_from_db()
+
+        self.assertFalse(user.is_instructor)
+
+
+class InstructorDataMigrationTests(TestCase):
+    def test_backfill_marks_superusers_as_instructors(self):
+        admin = make_user("legacy_admin", is_staff=True, is_superuser=True)
+        User.objects.filter(pk=admin.pk).update(is_instructor=False)
+
+        run_instructor_backfill()
+        admin.refresh_from_db()
+
+        self.assertTrue(admin.is_instructor)
+
+    def test_backfill_marks_existing_course_authors_as_instructors(self):
+        author = make_user("legacy_author")
+        self.assertFalse(author.is_instructor)
+        make_course(author, title="Legacy Course One")
+        make_course(author, title="Legacy Course Two")
+
+        run_instructor_backfill()
+        author.refresh_from_db()
+
+        self.assertTrue(author.is_instructor)
+
+    def test_backfill_leaves_other_members_unchanged(self):
+        member = make_user("plain_member")
+
+        run_instructor_backfill()
+        member.refresh_from_db()
+
+        self.assertFalse(member.is_instructor)
+
+
+class InstructorDashboardTests(TestCase):
+    def setUp(self):
+        self.instructor = make_user("teacher", is_instructor=True)
+        self.other_instructor = make_user("other_teacher", is_instructor=True)
+        self.member = make_user("member")
+        self.superuser = make_user("root", is_staff=True, is_superuser=True)
+        self.url = reverse("courses:dashboard")
+
+    def test_anonymous_is_redirected_to_login(self):
+        response = self.client.get(self.url)
+
+        self.assertRedirects(
+            response,
+            f'{reverse("accounts:login")}?next={self.url}',
+        )
+
+    def test_non_instructor_is_redirected_to_become_instructor_with_message(self):
+        self.client.force_login(self.member)
+
+        response = self.client.get(self.url)
+
+        self.assertRedirects(response, reverse("courses:become_instructor"))
+        followed = self.client.get(self.url, follow=True)
+        self.assertEqual(followed.status_code, 200)
+        self.assertEqual(
+            [str(message) for message in followed.context["messages"]],
+            ["You need to become an instructor to create courses. It's free."],
+        )
+
+    def test_instructor_sees_only_their_own_published_and_unpublished_courses(self):
+        published = make_course(
+            self.instructor, title="Published Class", is_published=True
+        )
+        draft = make_course(
+            self.instructor, title="Draft Class", is_published=False
+        )
+        make_course(
+            self.other_instructor,
+            title="Someone Else's Class",
+            is_published=True,
+        )
+        self.client.force_login(self.instructor)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "courses/dashboard.html")
+        self.assertEqual(
+            {course.pk for course in response.context["courses"]},
+            {published.pk, draft.pk},
+        )
+        self.assertContains(response, "Published Class")
+        self.assertContains(response, "Draft Class")
+        self.assertNotContains(response, "Someone Else's Class")
+
+    def test_superuser_can_access_dashboard(self):
+        self.client.force_login(self.superuser)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "courses/dashboard.html")
+
+    def test_superuser_dashboard_lists_only_their_own_courses(self):
+        make_course(self.instructor, title="Instructor Course")
+        own = make_course(self.superuser, title="Admin Course")
+        self.client.force_login(self.superuser)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(
+            [course.pk for course in response.context["courses"]],
+            [own.pk],
+        )
+        self.assertContains(response, "Admin Course")
+        self.assertNotContains(response, "Instructor Course")
+
+    def test_dashboard_courses_are_ordered_newest_first(self):
+        older = make_course(self.instructor, title="Older Class")
+        newer = make_course(self.instructor, title="Newer Class")
+        now = timezone.now()
+        Course.objects.filter(pk=older.pk).update(
+            created_at=now - timedelta(days=2)
+        )
+        Course.objects.filter(pk=newer.pk).update(created_at=now)
+        self.client.force_login(self.instructor)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(
+            [course.title for course in response.context["courses"]],
+            ["Newer Class", "Older Class"],
+        )
+
+    def test_quick_stats_are_accurate(self):
+        first = make_course(
+            self.instructor, title="First Class", is_published=True
+        )
+        second = make_course(
+            self.instructor, title="Second Class", is_published=True
+        )
+        make_course(self.instructor, title="Draft Class", is_published=False)
+        make_lesson(first)
+        make_lesson(first, title="Second Lesson", order=2)
+        make_lesson(second)
+        self.client.force_login(self.instructor)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.context["total_courses"], 3)
+        self.assertEqual(response.context["total_lessons"], 3)
+        self.assertEqual(response.context["published_courses"], 2)
+        self.assertContains(response, "3 courses · 3 lessons · 2 published")
+
+    def test_empty_dashboard_shows_empty_state_and_create_buttons(self):
+        self.client.force_login(self.instructor)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(response, "Instructor Dashboard")
+        self.assertContains(
+            response,
+            "You haven't created any courses yet. Create your first course.",
+        )
+        self.assertContains(response, "Create new course")
+        self.assertContains(response, "Create course")
+        self.assertEqual(
+            response.content.decode().count(
+                f'href="{reverse("courses:create")}"'
+            ),
+            2,
+        )
+
+    def test_course_rows_show_status_metadata_and_actions(self):
+        published = make_course(
+            self.instructor,
+            title="Art Class",
+            category="art",
+            is_published=True,
+        )
+        draft = make_course(
+            self.instructor,
+            title="Science Draft",
+            category="science",
+            is_published=False,
+        )
+        make_lesson(published)
+        make_lesson(published, title="Second Lesson", order=2)
+        updated = datetime(2026, 1, 15, 12, 0, tzinfo=dt_timezone.utc)
+        Course.objects.filter(pk__in=[published.pk, draft.pk]).update(
+            updated_at=updated
+        )
+        self.client.force_login(self.instructor)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(
+            response, f'href="{published.get_absolute_url()}"'
+        )
+        self.assertContains(response, "Art")
+        self.assertContains(response, "Science")
+        self.assertContains(response, "Published")
+        self.assertContains(response, "Draft")
+        self.assertContains(response, "2 lessons")
+        self.assertContains(response, "0 lessons")
+        self.assertContains(response, "Updated")
+        self.assertContains(response, "January 15, 2026")
+        self.assertContains(
+            response,
+            f'href="{reverse("courses:edit", args=[published.slug])}"',
+        )
+        self.assertContains(
+            response,
+            f'action="{reverse("courses:delete", args=[published.slug])}"',
+        )
+        self.assertContains(response, 'method="post"')
+        self.assertContains(response, "csrfmiddlewaretoken")
+        self.assertContains(response, 'class="dashboard-delete-link"')
+        self.assertContains(response, ">Delete</button>")
+
+    def test_dashboard_avoids_n_plus_one_queries_for_courses_and_lessons(self):
+        for index in range(5):
+            course = make_course(
+                self.instructor, title=f"Class Number {index}"
+            )
+            make_lesson(course, title=f"Lesson One {index}", order=1)
+            make_lesson(course, title=f"Lesson Two {index}", order=2)
+        self.client.force_login(self.instructor)
+
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.context["courses"]), 5)
+        self.assertTrue(
+            all(
+                course.lesson_count == 2
+                for course in response.context["courses"]
+            )
+        )
+        self.assertLessEqual(len(queries), 6)
+
+    def test_dashboard_rejects_post_requests(self):
+        self.client.force_login(self.instructor)
+
+        response = self.client.post(self.url)
+
+        self.assertEqual(response.status_code, 405)
+
+
+class BecomeInstructorTests(TestCase):
+    EXPLANATION = (
+        "Instructors on Cyborgist can create and publish courses in the "
+        "categories you love: Art, Science, Technology, Sports, Philosophy, "
+        "and Personal Development. There's no approval process — click below "
+        "to enable the instructor role on your account."
+    )
+
+    def setUp(self):
+        self.member = make_user("member")
+        self.other = make_user("other")
+        self.instructor = make_user("teacher", is_instructor=True)
+        self.superuser = make_user("root", is_staff=True, is_superuser=True)
+        self.url = reverse("courses:become_instructor")
+
+    def test_anonymous_get_and_post_redirect_to_login(self):
+        expected = f'{reverse("accounts:login")}?next={self.url}'
+
+        get_response = self.client.get(self.url)
+        post_response = self.client.post(self.url)
+
+        self.assertRedirects(get_response, expected)
+        self.assertRedirects(post_response, expected)
+        self.member.refresh_from_db()
+        self.assertFalse(self.member.is_instructor)
+
+    def test_member_sees_explanation_and_post_form(self):
+        self.client.force_login(self.member)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "courses/become_instructor.html")
+        self.assertContains(response, "Become an instructor")
+        self.assertContains(response, self.EXPLANATION)
+        self.assertContains(
+            response, f'action="{reverse("courses:become_instructor")}"'
+        )
+        self.assertContains(response, "csrfmiddlewaretoken")
+        self.assertContains(response, 'type="submit"')
+        self.assertContains(response, ">Become an instructor</button>")
+        self.member.refresh_from_db()
+        self.assertFalse(self.member.is_instructor)
+
+    def test_post_marks_member_instructor_and_redirects_with_message(self):
+        self.client.force_login(self.member)
+
+        response = self.client.post(self.url, follow=True)
+
+        self.member.refresh_from_db()
+        self.assertTrue(self.member.is_instructor)
+        self.assertRedirects(response, reverse("courses:dashboard"))
+        self.assertEqual(
+            [str(message) for message in response.context["messages"]],
+            ["You're now an instructor. Create your first course."],
+        )
+        self.assertContains(response, "Instructor Dashboard")
+
+    def test_instructor_is_redirected_to_dashboard_without_form(self):
+        self.client.force_login(self.instructor)
+
+        get_response = self.client.get(self.url)
+        post_response = self.client.post(self.url)
+
+        self.assertRedirects(get_response, reverse("courses:dashboard"))
+        self.assertRedirects(post_response, reverse("courses:dashboard"))
+
+    def test_superuser_is_redirected_to_dashboard(self):
+        self.client.force_login(self.superuser)
+
+        response = self.client.get(self.url)
+
+        self.assertRedirects(response, reverse("courses:dashboard"))
+
+    def test_post_does_not_change_other_members(self):
+        self.client.force_login(self.member)
+
+        self.client.post(self.url)
+        self.member.refresh_from_db()
+        self.other.refresh_from_db()
+
+        self.assertTrue(self.member.is_instructor)
+        self.assertFalse(self.other.is_instructor)
+
+
+class InstructorDashboardNavTests(TestCase):
+    def setUp(self):
+        self.instructor = make_user("teacher", is_instructor=True)
+        self.superuser = make_user("root", is_staff=True, is_superuser=True)
+        self.member = make_user("member")
+        self.dashboard_url = reverse("courses:dashboard")
+        self.home_url = reverse("core:home")
+
+    def test_dashboard_link_visible_for_instructor(self):
+        self.client.force_login(self.instructor)
+
+        response = self.client.get(self.home_url)
+
+        self.assertContains(response, f'href="{self.dashboard_url}"')
+        self.assertContains(response, ">Dashboard</a>")
+
+    def test_dashboard_link_visible_for_superuser(self):
+        self.client.force_login(self.superuser)
+
+        response = self.client.get(self.home_url)
+
+        self.assertContains(response, f'href="{self.dashboard_url}"')
+        self.assertContains(response, ">Dashboard</a>")
+
+    def test_dashboard_link_hidden_for_non_instructor_member(self):
+        self.client.force_login(self.member)
+
+        response = self.client.get(self.home_url)
+
+        self.assertNotContains(response, f'href="{self.dashboard_url}"')
+        self.assertNotContains(response, ">Dashboard</a>")
+
+    def test_dashboard_link_hidden_for_anonymous(self):
+        response = self.client.get(self.home_url)
+
+        self.assertNotContains(response, f'href="{self.dashboard_url}"')
+        self.assertNotContains(response, ">Dashboard</a>")
+
+    def test_dashboard_link_active_on_instructor_dashboard(self):
+        self.client.force_login(self.instructor)
+
+        response = self.client.get(self.dashboard_url)
+
+        self.assertContains(
+            response,
+            f'class="nav-link is-active" href="{self.dashboard_url}" aria-current="page">Dashboard</a>',
+        )
+
+    def test_dashboard_link_not_active_on_home(self):
+        self.client.force_login(self.instructor)
+
+        response = self.client.get(self.home_url)
+
+        self.assertContains(
+            response,
+            f'class="nav-link" href="{self.dashboard_url}">Dashboard</a>',
+        )
+
+    def test_dashboard_link_active_after_becoming_instructor(self):
+        self.client.force_login(self.member)
+
+        response = self.client.post(
+            reverse("courses:become_instructor"), follow=True
+        )
+
+        self.assertContains(
+            response,
+            f'class="nav-link is-active" href="{self.dashboard_url}" aria-current="page">Dashboard</a>',
+        )
+
+
+class InstructorDashboardUrlTests(TestCase):
+    def test_dashboard_urls_resolve_at_top_level(self):
+        self.assertEqual(reverse("courses:dashboard"), "/dashboard/")
+        self.assertEqual(
+            reverse("courses:become_instructor"),
+            "/dashboard/become-instructor/",
+        )
+        self.assertEqual(
+            resolve("/dashboard/").view_name, "courses:dashboard"
+        )
+        self.assertEqual(
+            resolve("/dashboard/become-instructor/").view_name,
+            "courses:become_instructor",
+        )
+
+    def test_existing_courses_list_still_resolves_at_courses_prefix(self):
+        self.assertEqual(reverse("courses:list"), "/courses/")
+        self.assertEqual(resolve("/courses/").view_name, "courses:list")
+
+    def test_dashboard_templates_exist(self):
+        for template_name in (
+            "courses/dashboard.html",
+            "courses/become_instructor.html",
+        ):
+            with self.subTest(template=template_name):
+                self.assertIsNotNone(get_template(template_name))
+
+
+class InstructorPermissionEdgeTests(TestCase):
+    def setUp(self):
+        self.author = make_user("author")
+        self.other = make_user("other")
+        self.course = make_course(self.author, title="Author Course")
+        self.lesson = make_lesson(self.course)
+
+    def test_non_instructor_author_can_edit_existing_course(self):
+        self.client.force_login(self.author)
+        edit_url = reverse("courses:edit", args=[self.course.slug])
+
+        get_response = self.client.get(edit_url)
+        post_response = self.client.post(
+            edit_url,
+            {
+                "title": "Edited Author Course",
+                "description": "Updated by a non-instructor author.",
+                "category": "science",
+                "is_published": "on",
+            },
+        )
+
+        self.course.refresh_from_db()
+        self.assertEqual(get_response.status_code, 200)
+        self.assertRedirects(post_response, self.course.get_absolute_url())
+        self.assertEqual(self.course.title, "Edited Author Course")
+        self.assertTrue(self.course.is_published)
+
+    def test_non_instructor_author_can_delete_existing_course(self):
+        self.client.force_login(self.author)
+
+        response = self.client.post(
+            reverse("courses:delete", args=[self.course.slug])
+        )
+
+        self.assertRedirects(response, reverse("courses:list"))
+        self.assertFalse(Course.objects.filter(pk=self.course.pk).exists())
+        self.assertFalse(Lesson.objects.filter(pk=self.lesson.pk).exists())
+
+    def test_non_instructor_author_can_create_edit_and_delete_lessons(self):
+        self.client.force_login(self.author)
+        create_url = reverse(
+            "courses:lesson_create", args=[self.course.slug]
+        )
+
+        create_response = self.client.post(
+            create_url,
+            {"title": "New Author Lesson", "body": "Lesson body.", "order": "2"},
+        )
+        new_lesson = Lesson.objects.get(title="New Author Lesson")
+        self.assertRedirects(
+            create_response,
+            reverse(
+                "courses:lesson_detail",
+                args=[self.course.slug, new_lesson.pk],
+            ),
+        )
+
+        edit_url = reverse(
+            "courses:lesson_edit", args=[self.course.slug, new_lesson.pk]
+        )
+        edit_response = self.client.post(
+            edit_url,
+            {"title": "Edited Author Lesson", "body": "Updated body.", "order": "3"},
+        )
+        new_lesson.refresh_from_db()
+        self.assertRedirects(
+            edit_response,
+            reverse(
+                "courses:lesson_detail",
+                args=[self.course.slug, new_lesson.pk],
+            ),
+        )
+        self.assertEqual(new_lesson.title, "Edited Author Lesson")
+
+        delete_response = self.client.post(
+            reverse(
+                "courses:lesson_delete",
+                args=[self.course.slug, new_lesson.pk],
+            )
+        )
+        self.assertRedirects(delete_response, self.course.get_absolute_url())
+        self.assertFalse(Lesson.objects.filter(pk=new_lesson.pk).exists())
+
+
+class C9UnchangedBehaviorTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.other = make_user("grace")
+        self.superuser = make_user("root", is_staff=True, is_superuser=True)
+
+    def test_search_still_excludes_unpublished_courses(self):
+        published = make_course(
+            self.author,
+            title="Needle Published",
+            description="A public needle course.",
+            is_published=True,
+        )
+        make_course(
+            self.author,
+            title="Needle Hidden",
+            description="A private needle course.",
+            is_published=False,
+        )
+
+        response = self.client.get(
+            reverse("search:home"), {"q": "needle", "type": "courses"}
+        )
+
+        self.assertContains(response, published.title)
+        self.assertNotContains(response, "Needle Hidden")
+
+    def test_non_instructor_can_still_create_feed_posts(self):
+        self.client.force_login(self.author)
+
+        response = self.client.post(
+            reverse("feed:create"),
+            {
+                "body": "A science note from a regular member.",
+                "category": "science",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        post = Post.objects.get()
+        self.assertEqual(post.author, self.author)
+        self.assertFalse(self.author.is_instructor)
+
+    def test_unpublished_course_still_visible_only_to_author_and_superuser(self):
+        course = make_course(
+            self.author, title="Hidden Draft", is_published=False
+        )
+        url = course.get_absolute_url()
+
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+        self.client.force_login(self.author)
+        author_response = self.client.get(url)
+        self.assertEqual(author_response.status_code, 200)
+        self.assertContains(author_response, "Hidden Draft")
+
+        self.client.force_login(self.superuser)
+        admin_response = self.client.get(url)
+        self.assertEqual(admin_response.status_code, 200)
+        self.assertContains(admin_response, "Hidden Draft")
