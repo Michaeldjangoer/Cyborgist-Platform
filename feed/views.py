@@ -15,7 +15,7 @@ from django.views.generic import CreateView, DetailView, ListView
 from social.models import Follow
 
 from .forms import CommentForm, PostForm
-from .models import Comment, Like, Post
+from .models import Comment, CommentLike, Like, Post
 
 
 def _annotated_posts():
@@ -209,6 +209,32 @@ class CommentDeleteView(LoginRequiredMixin, View):
         comment.delete()
         messages.success(request, "Comment deleted.")
         return redirect("feed:detail", pk=post_id)
+
+
+class CommentLikeToggleView(LoginRequiredMixin, View):
+    """Like or unlike a comment (POST only) and return to its anchor."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, comment_pk):
+        comment = get_object_or_404(Comment, pk=comment_pk)
+        existing = CommentLike.objects.filter(
+            comment=comment, user=request.user
+        ).first()
+        if existing is None:
+            try:
+                with transaction.atomic():
+                    CommentLike.objects.create(comment=comment, user=request.user)
+            except IntegrityError:
+                # A concurrent request created the same like first. Treat it
+                # as already liked instead of failing with a server error.
+                pass
+        else:
+            existing.delete()
+        # Comment likes are lightweight: no flash message and no notification.
+        return redirect(
+            f"{reverse('feed:detail', args=[comment.post_id])}#comment-{comment.pk}"
+        )
 
 
 class PostCreateView(LoginRequiredMixin, CreateView):

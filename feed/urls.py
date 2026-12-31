@@ -23,6 +23,11 @@ urlpatterns = [
         views.CommentDeleteView.as_view(),
         name="comment_delete",
     ),
+    path(
+        "comments/<int:comment_pk>/like/",
+        views.CommentLikeToggleView.as_view(),
+        name="comment_like_toggle",
+    ),
     path("<int:pk>/", views.PostDetailView.as_view(), name="detail"),
     path("<int:pk>/delete/", views.PostDeleteView.as_view(), name="delete"),
     path("<int:pk>/like/", views.LikeToggleView.as_view(), name="like_toggle"),
