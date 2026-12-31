@@ -13,6 +13,19 @@ from .models import Course, Lesson
 from .video import get_video_embed
 
 
+INSTRUCTOR_REQUIRED_MESSAGE = (
+    "You need to become an instructor to create courses. It's free."
+)
+
+
+def can_create_courses(user):
+    """Instructors and superusers may create new courses."""
+    return bool(
+        user.is_authenticated
+        and (user.is_instructor or user.is_superuser)
+    )
+
+
 def can_manage_course(user, course):
     """Course creators and superusers may manage a course and its lessons."""
     return bool(
@@ -76,7 +89,7 @@ class CourseOwnerMixin(LoginRequiredMixin):
 
 
 class CourseCreateView(LoginRequiredMixin, CreateView):
-    """Any signed-in member can create a course."""
+    """Instructors and superusers can create a course."""
 
     model = Course
     form_class = CourseForm
@@ -89,6 +102,14 @@ class CourseCreateView(LoginRequiredMixin, CreateView):
         ),
         "submit_label": "Create course",
     }
+
+    def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return self.handle_no_permission()
+        if not can_create_courses(request.user):
+            messages.info(request, INSTRUCTOR_REQUIRED_MESSAGE)
+            return redirect("courses:become_instructor")
+        return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
