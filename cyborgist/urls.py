@@ -11,7 +11,7 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("accounts/", include("accounts.urls")),
     path("feed/", include("feed.urls")),
-    path("courses/", include("courses.urls")),
+    path("", include("courses.urls")),
     path("social/", include("social.urls")),
     path("notifications/", include("notifications.urls")),
     path("search/", include("search.urls")),
