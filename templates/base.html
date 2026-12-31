@@ -70,10 +70,13 @@
         <div class="footer-col">
           <h2 class="footer-heading">Platform</h2>
           <ul class="footer-links">
+            {% with view=request.resolver_match.view_name %}
             <li><a href="{% url 'core:home' %}">Home</a></li>
             <li><a href="{% url 'feed:list' %}">Feed</a></li>
             <li><a href="{% url 'courses:list' %}">Courses</a></li>
             <li><a href="{% url 'core:about' %}">About &amp; Rules</a></li>
+            <li><a{% if view == 'core:support' %} class="is-active" aria-current="page"{% endif %} href="{% url 'core:support' %}">Support Cyborgist</a></li>
+            {% endwith %}
           </ul>
         </div>
 
