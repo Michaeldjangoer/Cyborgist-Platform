@@ -46,6 +46,11 @@ def about(request):
     return render(request, "core/about.html", {"topics": TOPICS})
 
 
+def support(request):
+    """Static support page with future tier placeholders; no payments yet."""
+    return render(request, "core/support.html")
+
+
 def subbrand(request, slug):
     """Simple placeholder page for a Cyborgist sub-brand."""
     brand = SUB_BRANDS[slug]
