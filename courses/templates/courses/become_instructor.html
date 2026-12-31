@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+
+{% block title %}Become an instructor - Cyborgist{% endblock %}
+{% block meta_description %}Enable the instructor role on your Cyborgist account and start creating courses.{% endblock %}
+
+{% block content %}
+<section class="page-hero">
+  <div class="container narrow">
+    <p class="eyebrow">Teach</p>
+    <h1 class="page-title">Become an instructor</h1>
+    <p class="page-lead">Instructors on Cyborgist can create and publish courses in the categories you love: Art, Science, Technology, Sports, Philosophy, and Personal Development. There's no approval process — click below to enable the instructor role on your account.</p>
+    <div class="hero-actions">
+      <form method="post" action="{% url 'courses:become_instructor' %}">
+        {% csrf_token %}
+        <button class="button button-primary" type="submit">Become an instructor</button>
+      </form>
+    </div>
+  </div>
+</section>
+{% endblock %}

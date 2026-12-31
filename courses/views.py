@@ -7,7 +7,7 @@ from django.db.models import Count, Prefetch, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views import View
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_http_methods
 from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
 from .forms import CourseForm, LessonForm
@@ -78,6 +78,23 @@ def dashboard(request):
             "published_courses": published_courses,
         },
     )
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def become_instructor(request):
+    """Let a signed-in member enable the instructor role on their account."""
+    if request.user.is_instructor or request.user.is_superuser:
+        return redirect("courses:dashboard")
+    if request.method == "POST":
+        request.user.is_instructor = True
+        request.user.save(update_fields=["is_instructor"])
+        messages.success(
+            request,
+            "You're now an instructor. Create your first course.",
+        )
+        return redirect("courses:dashboard")
+    return render(request, "courses/become_instructor.html")
 
 
 class CourseDetailView(DetailView):
