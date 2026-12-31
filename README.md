@@ -2,13 +2,13 @@
 
 Cyborgist is an educational social platform focused on six topics: **Art, Science, Technology, Sports, Philosophy, and Personal Development**. Adult content, pornography, and any sexual or nude imagery are not allowed.
 
-This repository holds the modular Django foundation for the project (Phases C0-C10 complete). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
+This repository holds the modular Django foundation for the project (Phases C0-C11 complete; public Render deployment is deferred). The full phased plan lives in [ROADMAP.md](ROADMAP.md).
 
 ## Live Demo
 
-**https://cyborgist.onrender.com** *(placeholder - replace with the real URL after the first Render deploy)*
+**Not deployed yet.** The planned URL is **https://cyborgist.onrender.com** *(placeholder - replace with the real URL after the first Render deploy)*.
 
-The demo runs on Render's free tier. See [DEPLOY.md](DEPLOY.md) before going live. On the free service the database and uploaded images reset on every redeploy or restart; see [Known Limitations](#known-limitations).
+Render deployment is deferred; the app is deploy-ready. When ready to go live, follow [DEPLOY.md](DEPLOY.md). On Render's free tier the database and uploaded images reset on every redeploy or restart; see [Known Limitations](#known-limitations).
 
 ## Status
 
@@ -19,13 +19,14 @@ The demo runs on Render's free tier. See [DEPLOY.md](DEPLOY.md) before going liv
 | C2 | Core feed | Done — posts, optional images, pagination, likes, and content guardrails |
 | C3 | Courses (MVP) | Done — courses, ordered lessons, cover images, video embeds, and content guardrails |
 | C4 | Sub-brands | Done — Carender and Caromputer pages with a "Backed by Cyborgist" footer, plus sub-brand cards on the landing page |
-| C5 | Polish + deploy prep | Done — UI polish, custom 404/500 pages, production security settings, Render config verification, and DEPLOY.md |
+| C5 | Polish + deploy prep | Done (deploy-ready) - UI polish, custom 404/500 pages, production security settings, Render config verification, and DEPLOY.md; public Render deployment deferred |
 | C6 | Follow system | Done — follow/unfollow toggle, follower and following lists, profile counts, and a personal following feed |
 | C7a | Comments | Done — comments on posts with create/edit/delete permissions, guardrails, and comment counts on feed cards |
 | C7b | Notifications | Done — in-app follow/like/comment notifications, unread badges, mark-read actions, and a notifications list |
 | C8 | Search | Done - public search across posts, published courses, and members with type tabs, pagination, and a nav link |
 | C9 | Instructor Dashboard | Done - `is_instructor` role, gated course creation, instructor dashboard, become-instructor flow, and conditional Dashboard nav link |
 | C10 | Support page | Done - static support page with tier placeholders, FAQ, footer link, and landing CTA; no payments |
+| C11 | UI/UX polish | Done - mobile responsiveness and navigation, accessibility (skip link, focus styles, contrast, labels and errors), consistent dates/empty states/buttons, CSS cleanup, docs, and regression tests |
 
 ## Tech stack
 
@@ -34,7 +35,7 @@ The demo runs on Render's free tier. See [DEPLOY.md](DEPLOY.md) before going liv
 - WhiteNoise for static files in production
 - Gunicorn as the production WSGI server on Render
 - Pillow for optional post images and course cover uploads (`ImageField`, 5 MB maximum)
-- Plain HTML templates and one hand-written CSS file — no frontend framework, no CDN
+- Plain HTML templates, one hand-written CSS file, and one tiny vanilla JS file (`static/js/nav.js`) for the mobile nav toggle - no frontend framework, no CDN
 
 ## Project structure
 
@@ -50,6 +51,7 @@ The demo runs on Render's free tier. See [DEPLOY.md](DEPLOY.md) before going liv
 ├── search/             # Public search: query form, view, templates, tests (model-free)
 ├── templates/          # Base template, custom 404/500 pages
 ├── static/css/         # Main stylesheet
+├── static/js/          # Tiny vanilla mobile navigation toggle
 ├── build.sh            # Render build script
 ├── render.yaml         # Render Blueprint
 ├── DEPLOY.md           # Step-by-step Render deployment guide
@@ -323,6 +325,17 @@ Phase C10 adds a static support page at `/support/` (URL name `core:support`) in
 - The landing page includes a small "Support Cyborgist →" footer link to `/support/`.
 - No pricing, dates, or payment features are promised; the copy stays intentionally non-committal.
 
+## UI/UX Polish (Phase C11)
+
+Phase C11 was a polish-only pass over every page at 375px. It added no models, migrations, views, URLs, apps, or packages, and did not change feature behavior.
+
+- **Mobile responsiveness:** audited the landing page, feed (list, following, detail, create), courses (list, detail, lesson, forms), dashboard/become-instructor, profiles, follow lists, notifications, all search tabs, support, about, auth pages, and error pages at 375px. Fixed horizontal overflow, cramped touch targets (raised controls to at least 44px where practical), form alignment, long-word wrapping, and navigation wrapping.
+- **Mobile navigation:** on screens up to 680px the primary navigation collapses behind a 44px "Menu" button when JavaScript is available. `static/js/nav.js` is tiny vanilla JS; it keeps `aria-expanded`, `aria-label`, and button text in sync, closes the menu when a link is clicked or Escape is pressed, and returns focus to the button on Escape. Without JavaScript the toggle stays hidden and the nav links wrap inline as before.
+- **Accessibility:** `templates/base.html` now starts the body with `<a href="#main-content" class="skip-link">Skip to content</a>` and wraps page content in `<main id="main-content">`. The skip link is hidden until focused. All controls get a visible `:focus-visible` 2px outline with 2px offset (accent-bright on dark cards), form focus outlines are no longer removed, and `--ink-faint` was darkened to `#5f6a73` so muted text meets WCAG AA on light surfaces. Form templates output help/error IDs that match Django's `aria-describedby`; images keep meaningful `alt` text; icon-only controls have `aria-label`; reduced-motion support is preserved.
+- **Visual consistency:** standardized button variants, disabled states, pagination disabled states, active feed/search tabs, empty states (shared `.empty-state` / `.empty-state-compact`), flash messages, and the dashboard delete control. Removed two unused legacy empty-state classes after confirming no template used them.
+- **UX:** all templates use one date format, `"F j, Y"` (for example, "December 31, 2025"), with no relative times. The search page announces `Results for '<query>'`. Feed, following, courses, and search results include a pure-HTML "Back to top" link (`href="#top"`).
+- **CSS organization:** `static/css/main.css` keeps its existing rules and palette but is documented at the top with sections for base, components, pages, and responsive styles; section comments and the responsive block were consolidated. No external CSS, JS framework, or CDN was introduced.
+
 ## Configuration
 
 Settings are read from environment variables. See [.env.example](.env.example) for a template. The project does not load `.env` files itself; export the variables in your shell or set them in the hosting dashboard.
@@ -346,7 +359,7 @@ When `DJANGO_DEBUG=False` the app refuses to start without a non-default `DJANGO
 python manage.py test
 ```
 
-Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, the Phase C4 sub-brand pages (200 responses, brand names, "Coming soon" badge, one-line description, "Backed by Cyborgist" footer, link back to `/`) and landing sub-brand cards (both names, descriptions, "Explore" links), the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, 5 MB image rejection, author-only POST deletion, like toggling, like race safety (double POST / unique constraint conflict), unique likes across users, redirect safety, and navigation smoke tests, the Phase C3 courses MVP: slug generation/collisions/stability, Course and Lesson models and ordering, published-only listing and pagination, published/unpublished course and lesson visibility, author/superuser management permissions, create/edit/delete flows with POST-only and `403`/`405` handling, form validation (categories, length limits, banned text in course and lesson fields), PNG cover uploads, 5 MB cover rejection, video embed host allowlist (including `youtube-nocookie.com` and `player.vimeo.com`) versus plain links, lazy/fullscreen iframe attributes, the `courses:placeholder` alias, and navigation active states, plus the Phase C5 custom 404/500 pages, the `check --deploy` clean run, and the placeholder profile/landing text updates, plus the Phase C6 follow system: Follow model constraints and ordering, follow service helpers, POST-only toggle behavior (login redirect, 404, 405, self-follow message, safe redirects), follower/following lists with pagination and empty states, the following feed with pagination and query efficiency, profile counts and Follow/Unfollow buttons, and the All/Following feed tabs, plus the Phase C7a comments: model ordering and cascades, form guardrails, comment creation with invalid re-render, author/superuser editing, moderation deletion permissions, detail-page comment controls and empty states, and feed-card comment counts without N+1 queries, plus the Phase C7b notifications: model fields/ordering/cascades, notification services and self-notification skipping, mark-read and mark-all-read behavior, explicit wiring for follow/like/comment (unlike/unfollow retain history, no duplicates on repeat follow, no self-notifications), notifications list rendering/pagination/empty state/ownership, mark-read and mark-all-read POST-only views and redirects, nav badge counts and hidden zero state, target URLs per verb, and the single-query context processor, plus the Phase C8 search: query parsing (trimming, empty hints, 100-character rejection error, invalid/missing type fallback, GET-only), post/course/user matching and ordering, published-only course visibility for anonymous/author/superuser viewers, user bio search and follower counts, all-view top-five sections and conditional "See all" links, type tabs preserving the query, search form prefill and hidden active tab, pagination links preserving `q`/`type`, page 2 results and 404 handling for invalid pages, nav Search link visibility and active state, and safety checks for special characters, script tags, and SQL injection attempts, plus the Phase C9 instructor role: `is_instructor` defaults, superuser auto-instructor save hook (including `update_fields`), data migration backfill for superusers and existing course authors, instructor-only course creation gate with redirect and message, course-list CTA branching, dashboard stats/own-course listing/ordering/empty state/query efficiency, become-instructor flow, Dashboard nav visibility and active state, unchanged author management of existing courses and lessons, and unchanged search/feed/published-course visibility, plus the Phase C10 support page: anonymous access at `/support/`, heading and intro copy, all three tier cards and descriptions, current Free tier without a button, two disabled "Coming soon" buttons, no payment form or payment SDK references, FAQ contents, bottom free-access note, footer support link and active state, landing-page footer CTA, and absence of the Support link from the main navigation. The suite has 508 tests; run it with the command above.
+Tests live next to each app in `tests.py` and cover the landing page, the about/rules page, the Phase C4 sub-brand pages (200 responses, brand names, "Coming soon" badge, one-line description, "Backed by Cyborgist" footer, link back to `/`) and landing sub-brand cards (both names, descriptions, "Explore" links), the user/profile models, the Phase C1 auth flows (sign-up with duplicate email/username and password rules, login with email or username, logout, login-required redirects, profile display, public-profile privacy, profile editing, navigation states), the Phase C2 feed: model defaults/ordering/constraints, empty state, newest-first listing, pagination (20 per page), detail pages, post creation with category/body/banned-content validation, PNG image uploads, 5 MB image rejection, author-only POST deletion, like toggling, like race safety (double POST / unique constraint conflict), unique likes across users, redirect safety, and navigation smoke tests, the Phase C3 courses MVP: slug generation/collisions/stability, Course and Lesson models and ordering, published-only listing and pagination, published/unpublished course and lesson visibility, author/superuser management permissions, create/edit/delete flows with POST-only and `403`/`405` handling, form validation (categories, length limits, banned text in course and lesson fields), PNG cover uploads, 5 MB cover rejection, video embed host allowlist (including `youtube-nocookie.com` and `player.vimeo.com`) versus plain links, lazy/fullscreen iframe attributes, the `courses:placeholder` alias, and navigation active states, plus the Phase C5 custom 404/500 pages, the `check --deploy` clean run, and the placeholder profile/landing text updates, plus the Phase C6 follow system: Follow model constraints and ordering, follow service helpers, POST-only toggle behavior (login redirect, 404, 405, self-follow message, safe redirects), follower/following lists with pagination and empty states, the following feed with pagination and query efficiency, profile counts and Follow/Unfollow buttons, and the All/Following feed tabs, plus the Phase C7a comments: model ordering and cascades, form guardrails, comment creation with invalid re-render, author/superuser editing, moderation deletion permissions, detail-page comment controls and empty states, and feed-card comment counts without N+1 queries, plus the Phase C7b notifications: model fields/ordering/cascades, notification services and self-notification skipping, mark-read and mark-all-read behavior, explicit wiring for follow/like/comment (unlike/unfollow retain history, no duplicates on repeat follow, no self-notifications), notifications list rendering/pagination/empty state/ownership, mark-read and mark-all-read POST-only views and redirects, nav badge counts and hidden zero state, target URLs per verb, and the single-query context processor, plus the Phase C8 search: query parsing (trimming, empty hints, 100-character rejection error, invalid/missing type fallback, GET-only), post/course/user matching and ordering, published-only course visibility for anonymous/author/superuser viewers, user bio search and follower counts, all-view top-five sections and conditional "See all" links, type tabs preserving the query, search form prefill and hidden active tab, pagination links preserving `q`/`type`, page 2 results and 404 handling for invalid pages, nav Search link visibility and active state, and safety checks for special characters, script tags, and SQL injection attempts, plus the Phase C9 instructor role: `is_instructor` defaults, superuser auto-instructor save hook (including `update_fields`), data migration backfill for superusers and existing course authors, instructor-only course creation gate with redirect and message, course-list CTA branching, dashboard stats/own-course listing/ordering/empty state/query efficiency, become-instructor flow, Dashboard nav visibility and active state, unchanged author management of existing courses and lessons, and unchanged search/feed/published-course visibility, plus the Phase C10 support page: anonymous access at `/support/`, heading and intro copy, all three tier cards and descriptions, current Free tier without a button, two disabled "Coming soon" buttons, no payment form or payment SDK references, FAQ contents, bottom free-access note, footer support link and active state, landing-page footer CTA, and absence of the Support link from the main navigation, plus the Phase C11 polish checks: skip link and main landmark on public pages, single `h1`/main smoke tests on public and authenticated pages, accessible names for icon-only controls, matching form label/help/error IDs, search error alert wiring, `alt` text on every template image, accessible button names, active feed tabs, escaped search query summary, shared empty-state component, back-to-top anchors, pagination landmark and disabled states, consistent `F j, Y` dates across feed/comments/courses/search/notifications/dashboard, absence of relative-time filters, focus-visible/skip-link/reduced-motion CSS structure, WCAG AA contrast for light-background text tokens, 44px touch-target styles, JS/no-JS mobile nav CSS and script behavior, stylesheet section documentation and self-containment, removal of legacy empty-state classes, and unchanged follow/like/comment interactions. The suite has 531 tests; run it with the command above.
 
 ## Deploying to Render
 
@@ -362,15 +375,18 @@ SQLite is fine for the first demo, but Render's free instances have ephemeral di
 
 ## Known Limitations
 
-- **Ephemeral media and data:** on Render's free tier, uploaded post images, course covers, and the SQLite database live on an ephemeral filesystem. They reset on every redeploy or restart. This is expected for the demo, not a bug.
-- **Soft moderation only:** the banned-content matcher in `feed/constants.py` is a lightweight word/phrase guardrail. It is not full moderation, and uploaded images are not scanned automatically.
-- **No payments:** the support page is a placeholder only; courses are free to view, and there is no checkout, enrollment, or instructor payout flow.
-- **No email:** there is no email verification, password reset email, push notification, or notification email. Accounts use username/email plus password only.
-- **Follows are basic:** follow/unfollow is immediate; follow requests, blocking, muting, and rate limiting are not included yet. Follows are stored in the same SQLite database as the rest of the local demo.
-- **Comments are flat:** comments are listed oldest first with no threading/replies, comment likes, or edit history. Deletion is permanent.
-- **Notifications are in-app only:** notifications are created for follows, likes, and comments only; there are no email/push/real-time deliveries, preferences, or deletion, and duplicate notifications are allowed.
-- **Search is basic:** search covers post bodies, published course titles/descriptions, usernames, and profile bios only. There are no suggestions/autocomplete, saved searches, search history, analytics, fuzzy matching, or result highlighting.
-- **Not included yet:** recommendations, enrollment/payments, and real cloud media storage are planned for later phases (see [ROADMAP.md](ROADMAP.md)). Instructor profiles and analytics are not included yet.
+- **Render deployment is deferred:** the app is deploy-ready, but no public demo is live yet. The URL above is a placeholder; follow [DEPLOY.md](DEPLOY.md) when ready. On Render's free tier the SQLite database would be ephemeral and reset on redeploy or restart.
+- **Local-only media:** post images and course covers are stored on the local `media/` filesystem (served by Django in development). There is no S3, Cloudinary, or other cloud storage backend yet, so uploads do not survive a Render redeploy.
+- **No email:** there is no email verification, password reset email, notification email, or digest. Accounts use username/email plus password only.
+- **No password reset or 2FA:** the login page notes that password reset by email is not available yet, and there is no two-factor authentication.
+- **No real payments:** the support page is a placeholder only; courses are free to view, and there is no checkout, enrollment, subscription billing, or instructor payout flow.
+- **No moderation or user reporting:** the banned-content matcher in `feed/constants.py` is a lightweight word/phrase guardrail, not full moderation. Uploaded images are not scanned automatically, and there is no reporting flow, review queue, user blocking, or muting.
+- **Flat comments, no comment likes:** comments are listed oldest first with no threading/replies, comment likes, or edit history. Deletion is permanent.
+- **No notification preferences:** notifications are in-app only for follows, likes, and comments; there are no email/push deliveries, preferences, digests, deletion, or grouping, and duplicate notifications are allowed.
+- **No realtime/websockets:** there are no websockets, background workers, or live updates; pages refresh with normal requests.
+- **Simple `icontains` search:** search covers post bodies, published course titles/descriptions, usernames, and profile bios using case-insensitive `icontains` lookups only. There is no ranking, relevance tuning, highlighting, fuzzy matching, autocomplete, saved searches, history, or analytics.
+- **Follows are basic:** follow/unfollow is immediate; follow requests, blocking, muting, and rate limiting are not included yet.
+- **Not included yet:** recommendations, instructor public profiles/analytics, enrollment, and real cloud media storage are future work (see [ROADMAP.md](ROADMAP.md)).
 
 ## Content rules
 
@@ -380,4 +396,4 @@ SQLite is fine for the first demo, but Render's free instances have ephemeral di
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md) for phases C0-C10 (complete) and the later phases.
+See [ROADMAP.md](ROADMAP.md) for phases C0-C11 (complete; public Render deployment deferred) and the post-roadmap future phases.
