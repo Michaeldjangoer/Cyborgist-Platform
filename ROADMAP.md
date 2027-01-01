@@ -69,7 +69,7 @@ All later initial phases are complete. C6-C11 added features without changing th
 |-------|-------|-----------|----------------|--------|
 | **C12a** | Password Reset | Email-based password reset flow using Django built-in auth views | Users can recover forgotten passwords | Complete |
 | **C12d** | Comment Likes | Like/unlike comments, consistent with post likes | Comments get lightweight reactions | Complete |
-| **C12b** | Moderation System | User reporting + staff review queue + content hiding | Public content can be moderated | Planned |
+| **C12b** | Moderation System | User reporting + staff review queue + content hiding | Public content can be moderated | Complete |
 | **C12c** | Comment Threading | Nested replies to comments (2 levels max) | Discussions become readable | Planned |
 | **C12e** | Notification Preferences | Per-user toggles for follow/like/comment notifications | Users control notification noise | Planned |
 | **C12f** | Cloud Media Storage | Move uploaded images from local filesystem to cloud storage | Images survive redeploys | Planned |
@@ -117,19 +117,20 @@ All later initial phases are complete. C6-C11 added features without changing th
 - **Risk:** Low (same pattern as C2 post likes)
 - **Known Limitations after:** No like notifications for comments (future polish); no comment-like aggregate on feed cards
 
-**C12b — Moderation System**
+**C12b — Moderation System (Complete)**
 - **Goal:** Users can report content; staff can review and hide/delete.
-- **Scope:**
+- **Scope (implemented):**
   - New app `moderation`
-  - `Report` model: `reporter` FK, `content_type` (choice: post/comment/course/lesson), `content_id` (int), `reason` (short text), `status` (pending/resolved/dismissed), `created_at`, `resolved_by` FK, `resolved_at`
-  - `is_hidden` boolean field added to `Post`, `Comment`, `Course`, `Lesson` (small migration per app)
-  - Report form on post detail, comment row, course detail, lesson detail ("⚠ Report" link → small form)
-  - Moderation queue at `/moderation/` (staff/superuser only): list of pending reports
-  - Actions: "Hide content" (sets `is_hidden=True`), "Dismiss report", "Delete content"
-  - Hidden content: shows "[Content hidden by moderator]" placeholder; hidden posts excluded from feed/search; hidden courses excluded from list/search
-- **Tests:** ~40–50 — model constraints, report submission, queue permissions, hide/delete actions, hidden content visibility rules, search/feed exclusion
-- **Risk:** Medium (touches multiple apps; visibility rules have edge cases)
-- **Known Limitations after:** No content auto-moderation; no user ban/suspension; reports are one-way (no appeals)
+  - `Report` model: reporter FK, content_type/content_id target, reason, status (pending/resolved/dismissed), timestamps, resolver fields, unique pending report per reporter+target
+  - `is_hidden` boolean field added to `Post`, `Comment`, `Course`, `Lesson` (migrations in `feed` and `courses`)
+  - Report form at `/moderation/report/<type>/<id>/` (login required) with duplicate-pending guard and validation
+  - Report links on post detail, comment row, course detail, lesson detail (logged-in users)
+  - Moderation queue at `/moderation/` (staff/superuser only) with pending/resolved/dismissed/all filters and pagination
+  - Actions: Hide content, Dismiss report, Delete content (confirm + POST)
+  - Hidden content rules: hidden posts/courses excluded from feed/following/course list/search; hidden post/course/lesson direct URLs 404 for non-author/non-staff; author/staff can view with "[Hidden by moderator]" badge; hidden comments omitted for normal viewers and shown as placeholder to author/staff/post-author context; dashboard shows `[Hidden]` badge
+- **Tests:** 38 added (612 total) - model/constraint, submission/permissions/validation, template links, queue/actions, visibility rules, end-to-end report->hide
+- **Risk:** Medium (touched feed/courses/search visibility filters and templates)
+- **Known Limitations after:** No auto-moderation, no user suspension/bans, no appeal process, no moderator notifications
 
 **C12c — Comment Threading**
 - **Goal:** Nested replies to comments (2 levels max — top-level comment + replies).
@@ -182,7 +183,7 @@ All later initial phases are complete. C6-C11 added features without changing th
 
 1. **C12a (Password Reset)** — Complete; biggest real-world gap; low risk; fixes Known Limitation
 2. **C12d (Comment Likes)** — Complete (small, consistent with post-like pattern)
-3. **C12b (Moderation System)** — essential for public use; larger scope
+3. **C12b (Moderation System)** — Complete (reporting + staff queue + hidden-content enforcement)
 4. **C12c (Comment Threading)** — improves discussions; medium scope
 5. **C12e (Notification Preferences)** — reduces notification noise; small
 6. **C12g (Search Ranking + Highlighting)** — UX improvement; low priority
