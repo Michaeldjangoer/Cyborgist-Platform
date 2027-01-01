@@ -14,7 +14,13 @@
 
 <section class="section section-tight">
   <div class="container narrow">
+    {% if post.is_hidden %}
+    <div class="notice" role="status"><p style="margin:0;">[Hidden by moderator] This post is hidden from public view.</p></div>
+    {% endif %}
     {% include "feed/_post_card.html" with show_delete=True %}
+    {% if user.is_authenticated %}
+    <p style="margin-top:0.75rem;"><a class="button button-secondary button-small" href="{% url 'moderation:report' 'post' post.pk %}">Report post</a></p>
+    {% endif %}
 
     <section class="comments-section" id="comments" aria-labelledby="comments-heading">
       <h2 class="comments-title" id="comments-heading">Comments ({{ comments|length }})</h2>

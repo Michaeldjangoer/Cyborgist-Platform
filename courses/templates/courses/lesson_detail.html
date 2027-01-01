@@ -10,21 +10,23 @@
     <h1 class="page-title">{{ lesson.title }}</h1>
     <p class="page-lead">By <a href="{% url 'accounts:profile_public' course.created_by.username %}">{{ course.created_by.username }}</a> &middot; {{ course.get_category_display }}</p>
 
-    {% if can_manage %}
     <div class="hero-actions">
+      {% if can_manage %}
       <a class="button button-primary" href="{% url 'courses:lesson_edit' course.slug lesson.pk %}">Edit lesson</a>
       <form class="inline-delete-form" method="post" action="{% url 'courses:lesson_delete' course.slug lesson.pk %}">
         {% csrf_token %}
         <button class="button button-danger" type="submit">Delete lesson</button>
       </form>
+      {% endif %}
     </div>
-    {% endif %}
   </div>
 </section>
 
 <section class="section section-tight">
   <div class="container narrow">
     <article class="lesson-card">
+      {% if lesson.is_hidden %}<p class="notice">[Hidden by moderator] This lesson is hidden from public view.</p>{% endif %}
+      {% if course.is_hidden %}<p class="notice">[Hidden by moderator] This lesson's course is hidden from public view.</p>{% endif %}
       <div class="lesson-body">{{ lesson.body }}</div>
 
       {% if video_embed %}

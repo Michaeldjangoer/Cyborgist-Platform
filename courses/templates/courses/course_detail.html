@@ -10,16 +10,19 @@
     <h1 class="page-title">{{ course.title }}</h1>
     <p class="page-lead">By <a href="{% url 'accounts:profile_public' course.created_by.username %}">{{ course.created_by.username }}</a> &middot; Created {{ course.created_at|date:"F j, Y" }}</p>
 
-    {% if can_manage %}
     <div class="hero-actions">
+      {% if can_manage %}
       <a class="button button-primary" href="{% url 'courses:edit' course.slug %}">Edit course</a>
       <a class="button button-secondary" href="{% url 'courses:lesson_create' course.slug %}">Add lesson</a>
       <form class="inline-delete-form" method="post" action="{% url 'courses:delete' course.slug %}">
         {% csrf_token %}
         <button class="button button-danger" type="submit">Delete course</button>
       </form>
+      {% endif %}
+      {% if user.is_authenticated %}
+      <a class="button button-secondary" href="{% url 'moderation:report' 'course' course.pk %}">Report course</a>
+      {% endif %}
     </div>
-    {% endif %}
   </div>
 </section>
 
@@ -35,6 +38,9 @@
         <time class="course-date" datetime="{{ course.created_at|date:'c' }}">{{ course.created_at|date:"F j, Y" }}</time>
       </div>
 
+      {% if course.is_hidden %}
+      <p class="notice">[Hidden by moderator] This course is hidden from public view.</p>
+      {% endif %}
       {% if not course.is_published %}
       <p class="notice">This course is unpublished. Only you and site admins can see it.</p>
       {% endif %}
@@ -50,14 +56,14 @@
         </div>
       </div>
 
-      {% if course.lessons.all %}
+      {% if visible_lessons %}
       <ol class="lesson-list">
-        {% for lesson in course.lessons.all %}
+        {% for lesson in visible_lessons %}
         <li class="lesson-list-item">
           <span class="lesson-order" aria-hidden="true">{{ forloop.counter }}</span>
           <div class="lesson-list-copy">
             <a class="lesson-link" href="{% url 'courses:lesson_detail' course.slug lesson.pk %}">{{ lesson.title }}</a>
-            <p class="lesson-list-meta">Lesson {{ forloop.counter }}{% if lesson.video_url %} &middot; Video{% endif %}</p>
+            <p class="lesson-list-meta">Lesson {{ forloop.counter }}{% if lesson.video_url %} &middot; Video{% endif %}{% if lesson.is_hidden %} &middot; Hidden{% endif %}</p>
           </div>
         </li>
         {% endfor %}

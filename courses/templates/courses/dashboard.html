@@ -41,6 +41,9 @@
             {% else %}
             <span class="dashboard-status dashboard-status-draft">Draft</span>
             {% endif %}
+            {% if course.is_hidden %}
+            <span class="dashboard-status dashboard-status-draft">[Hidden]</span>
+            {% endif %}
             <span class="dashboard-course-meta-item">{{ course.lesson_count }} {% if course.lesson_count == 1 %}lesson{% else %}lessons{% endif %}</span>
             <span class="dashboard-course-meta-item">Updated <time datetime="{{ course.updated_at|date:'c' }}">{{ course.updated_at|date:"F j, Y" }}</time></span>
           </div>

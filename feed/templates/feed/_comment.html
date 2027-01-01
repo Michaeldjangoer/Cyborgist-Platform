@@ -4,7 +4,11 @@
     <time class="comment-date" datetime="{{ comment.created_at|date:'c' }}">{{ comment.created_at|date:"F j, Y" }}</time>
   </header>
 
+  {% if comment.is_hidden %}
+  <p class="comment-body muted">[Comment hidden by moderator]</p>
+  {% else %}
   <p class="comment-body">{{ comment.body }}</p>
+  {% endif %}
 
   <footer class="comment-actions">
     {% if user.is_authenticated %}
@@ -14,6 +18,9 @@
     </form>
     {% endif %}
     <span class="like-count">{{ comment.like_count }} {% if comment.like_count == 1 %}like{% else %}likes{% endif %}</span>
+    {% if user.is_authenticated %}
+    <a class="button button-secondary button-small" href="{% url 'moderation:report' 'comment' comment.pk %}">Report</a>
+    {% endif %}
     {% if user.is_authenticated %}
     {% if user.pk == comment.author_id or user.is_superuser %}
     <a class="button button-secondary button-small" href="{% url 'feed:comment_edit' post.pk comment.pk %}">Edit</a>
