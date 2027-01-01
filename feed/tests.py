@@ -1938,3 +1938,305 @@ class CommentLikeIntegrationTests(TestCase):
         detail_after = self.client.get(detail_url)
         self.assertContains(detail_after, "0 likes")
         self.assertContains(detail_after, "Like comment by grace")
+
+
+class CommentThreadingModelTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.commenter = make_user("grace")
+        self.replier = make_user("linus")
+        self.post = make_post(self.author)
+
+    def test_comment_parent_defaults_to_none(self):
+        comment = make_comment(self.post, self.commenter)
+        self.assertIsNone(comment.parent_id)
+        self.assertIsNone(comment.parent)
+
+    def test_reply_sets_parent_and_related_name(self):
+        parent = make_comment(self.post, self.commenter, body="Parent")
+        reply = Comment.objects.create(
+            post=self.post, author=self.replier, body="Reply", parent=parent
+        )
+        self.assertEqual(reply.parent, parent)
+        self.assertEqual(list(parent.replies.all()), [reply])
+
+    def test_deleting_top_level_comment_cascades_to_replies(self):
+        parent = make_comment(self.post, self.commenter, body="Parent")
+        Comment.objects.create(post=self.post, author=self.replier, body="R1", parent=parent)
+        Comment.objects.create(post=self.post, author=self.author, body="R2", parent=parent)
+        self.assertEqual(Comment.objects.count(), 3)
+
+        parent.delete()
+
+        self.assertEqual(Comment.objects.count(), 0)
+
+    def test_deleting_post_cascades_to_comments_and_replies(self):
+        parent = make_comment(self.post, self.commenter, body="Parent")
+        Comment.objects.create(post=self.post, author=self.replier, body="R1", parent=parent)
+        self.post.delete()
+        self.assertEqual(Comment.objects.count(), 0)
+
+
+class CommentReplyCreateTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.commenter = make_user("grace")
+        self.replier = make_user("linus")
+        self.post = make_post(self.author)
+        self.parent = make_comment(self.post, self.commenter, body="Parent comment")
+        self.url = reverse("feed:comment_reply_create", args=[self.post.pk, self.parent.pk])
+
+    def test_anonymous_post_redirects_to_login(self):
+        response = self.client.post(self.url, {"body": "A reply"})
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("accounts:login"), response.url)
+        self.assertEqual(Comment.objects.filter(parent=self.parent).count(), 0)
+
+    def test_get_not_allowed(self):
+        self.client.force_login(self.replier)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 405)
+
+    def test_nonexistent_post_returns_404(self):
+        self.client.force_login(self.replier)
+        url = reverse("feed:comment_reply_create", args=[999999, self.parent.pk])
+        response = self.client.post(url, {"body": "A reply"})
+        self.assertEqual(response.status_code, 404)
+
+    def test_nonexistent_parent_returns_404(self):
+        self.client.force_login(self.replier)
+        url = reverse("feed:comment_reply_create", args=[self.post.pk, 999999])
+        response = self.client.post(url, {"body": "A reply"})
+        self.assertEqual(response.status_code, 404)
+
+    def test_parent_from_different_post_returns_404(self):
+        other_post = make_post(self.author, body="Other post")
+        self.client.force_login(self.replier)
+        url = reverse("feed:comment_reply_create", args=[other_post.pk, self.parent.pk])
+        response = self.client.post(url, {"body": "A reply"})
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(Comment.objects.filter(parent=self.parent).count(), 0)
+
+    def test_reply_to_reply_is_rejected_and_not_created(self):
+        reply = Comment.objects.create(
+            post=self.post, author=self.replier, body="First reply", parent=self.parent
+        )
+        self.client.force_login(self.author)
+        url = reverse("feed:comment_reply_create", args=[self.post.pk, reply.pk])
+        response = self.client.post(url, {"body": "Reply to reply"})
+        # should not create a nested reply
+        self.assertEqual(Comment.objects.filter(parent=reply).count(), 0)
+        self.assertEqual(Comment.objects.count(), 2)
+        # view redirects with error message
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(f"#comment-{reply.pk}", response.url)
+
+    def test_valid_reply_creates_comment_and_redirects_to_anchor(self):
+        self.client.force_login(self.replier)
+        response = self.client.post(self.url, {"body": "A thoughtful reply"})
+        self.assertEqual(Comment.objects.filter(parent=self.parent).count(), 1)
+        reply = Comment.objects.get(parent=self.parent)
+        self.assertEqual(reply.author, self.replier)
+        self.assertEqual(reply.post, self.post)
+        self.assertEqual(reply.body, "A thoughtful reply")
+        self.assertRedirects(
+            response,
+            reverse("feed:detail", args=[self.post.pk]) + f"#comment-{reply.pk}",
+            fetch_redirect_response=False,
+        )
+
+    def test_empty_body_shows_error_and_does_not_create_reply(self):
+        self.client.force_login(self.replier)
+        response = self.client.post(self.url, {"body": "   "})
+        self.assertEqual(response.status_code, 200)
+        form = response.context["reply_form"]
+        self.assertIn("body", form.errors)
+        self.assertEqual(Comment.objects.filter(parent=self.parent).count(), 0)
+
+    def test_banned_word_rejected(self):
+        self.client.force_login(self.replier)
+        response = self.client.post(self.url, {"body": "This is porn."})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Comment.objects.filter(parent=self.parent).count(), 0)
+
+    def test_body_over_1000_chars_rejected(self):
+        self.client.force_login(self.replier)
+        response = self.client.post(self.url, {"body": "a" * 1001})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(Comment.objects.filter(parent=self.parent).count(), 0)
+
+    def test_hidden_parent_returns_404(self):
+        self.parent.is_hidden = True
+        self.parent.save(update_fields=["is_hidden"])
+        self.client.force_login(self.replier)
+        response = self.client.post(self.url, {"body": "Replying"})
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(Comment.objects.filter(parent_id=self.parent.pk).count(), 0)
+
+
+class CommentThreadingTemplateTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.commenter = make_user("grace")
+        self.replier = make_user("linus")
+        self.post = make_post(self.author)
+        self.parent = make_comment(self.post, self.commenter, body="Parent comment")
+        self.reply = Comment.objects.create(
+            post=self.post, author=self.replier, body="Reply comment", parent=self.parent
+        )
+        self.detail_url = reverse("feed:detail", args=[self.post.pk])
+
+    def test_replies_render_under_parent_and_are_indented(self):
+        response = self.client.get(self.detail_url)
+        self.assertContains(response, "Parent comment")
+        self.assertContains(response, "Reply comment")
+        self.assertContains(response, 'class="comment-replies"')
+        # reply appears after parent in HTML
+        content = response.content.decode()
+        self.assertLess(content.find("Parent comment"), content.find("Reply comment"))
+
+    def test_logged_in_user_sees_reply_form_for_top_level_comment(self):
+        self.client.force_login(self.author)
+        response = self.client.get(self.detail_url)
+        self.assertContains(
+            response,
+            f'action="{reverse("feed:comment_reply_create", args=[self.post.pk, self.parent.pk])}"',
+        )
+        self.assertContains(response, f'Reply to {self.commenter.username}')
+
+    def test_reply_has_no_reply_form(self):
+        self.client.force_login(self.author)
+        response = self.client.get(self.detail_url)
+        # no reply-create action for the reply comment (only for parent)
+        self.assertNotContains(
+            response,
+            f'action="{reverse("feed:comment_reply_create", args=[self.post.pk, self.reply.pk])}"',
+        )
+
+    def test_anonymous_sees_login_to_reply_link(self):
+        response = self.client.get(self.detail_url)
+        self.assertContains(response, "Log in to reply.")
+        self.assertNotContains(
+            response,
+            f'action="{reverse("feed:comment_reply_create", args=[self.post.pk, self.parent.pk])}"',
+        )
+
+    def test_comment_count_includes_replies(self):
+        response = self.client.get(self.detail_url)
+        self.assertContains(response, "Comments (2)")
+
+    def test_feed_card_comment_count_includes_replies(self):
+        # 1 parent + 1 reply = 2
+        response = self.client.get(reverse("feed:list"))
+        self.assertContains(response, "2 comments")
+
+
+class CommentReplyDeleteTests(TestCase):
+    def setUp(self):
+        self.author = make_user("ada")
+        self.commenter = make_user("grace")
+        self.replier = make_user("linus")
+        self.post = make_post(self.author)
+        self.parent = make_comment(self.post, self.commenter, body="Parent")
+        self.reply = Comment.objects.create(
+            post=self.post, author=self.replier, body="Reply", parent=self.parent
+        )
+
+    def test_deleting_parent_deletes_replies(self):
+        self.client.force_login(self.commenter)
+        response = self.client.post(
+            reverse("feed:comment_delete", args=[self.post.pk, self.parent.pk])
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(Comment.objects.count(), 0)
+
+    def test_deleting_reply_keeps_parent(self):
+        self.client.force_login(self.replier)
+        response = self.client.post(
+            reverse("feed:comment_delete", args=[self.post.pk, self.reply.pk])
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(Comment.objects.filter(pk=self.parent.pk).exists())
+        self.assertFalse(Comment.objects.filter(pk=self.reply.pk).exists())
+
+
+class CommentReplyQueryTests(TestCase):
+    def test_post_detail_query_count_stays_flat_as_replies_grow(self):
+        author = make_user("ada")
+        commenter = make_user("grace")
+        replier = make_user("linus")
+        post = make_post(author)
+        for i in range(3):
+            parent = make_comment(post, commenter, body=f"Parent {i}")
+            Comment.objects.create(post=post, author=replier, body=f"Reply {i}", parent=parent)
+
+        with CaptureQueriesContext(connection) as small:
+            response = self.client.get(reverse("feed:detail", args=[post.pk]))
+        self.assertEqual(response.status_code, 200)
+        small_count = len(small)
+
+        for i in range(3, 8):
+            parent = make_comment(post, commenter, body=f"Parent {i}")
+            for j in range(2):
+                Comment.objects.create(post=post, author=replier, body=f"Reply {i}-{j}", parent=parent)
+
+        with CaptureQueriesContext(connection) as large:
+            response = self.client.get(reverse("feed:detail", args=[post.pk]))
+        self.assertEqual(response.status_code, 200)
+        large_count = len(large)
+
+        self.assertLessEqual(large_count, small_count + 2)
+
+
+class CommentReplyNotificationTests(TestCase):
+    def setUp(self):
+        self.post_author = make_user("ada")
+        self.commenter = make_user("grace")
+        self.replier = make_user("linus")
+        self.post = make_post(self.post_author)
+        self.parent = make_comment(self.post, self.commenter, body="Parent")
+        self.url = reverse("feed:comment_reply_create", args=[self.post.pk, self.parent.pk])
+
+    def test_reply_notifies_parent_comment_author(self):
+        self.client.force_login(self.replier)
+        self.client.post(self.url, {"body": "Reply here"})
+        reply = Comment.objects.get(parent=self.parent)
+        note = Notification.objects.get(recipient=self.commenter, verb="comment")
+        self.assertEqual(note.actor, self.replier)
+        self.assertEqual(note.message, "linus replied to your comment")
+        self.assertEqual(note.target_url, f"/feed/{self.post.pk}/#comment-{reply.pk}")
+
+    def test_self_reply_does_not_notify(self):
+        self.client.force_login(self.commenter)
+        self.client.post(self.url, {"body": "Replying to myself"})
+        self.assertFalse(Notification.objects.filter(recipient=self.commenter).exists())
+
+    def test_reply_to_comment_on_own_post_notifies_parent_author_only(self):
+        # post author comments on own post; someone replies -> notify commenter (post author), not double
+        own_parent = make_comment(self.post, self.post_author, body="Author comment")
+        self.client.force_login(self.replier)
+        url = reverse("feed:comment_reply_create", args=[self.post.pk, own_parent.pk])
+        self.client.post(url, {"body": "Reply to author"})
+        self.assertEqual(Notification.objects.filter(recipient=self.post_author, verb="comment").count(), 1)
+        note = Notification.objects.get(recipient=self.post_author, verb="comment")
+        self.assertEqual(note.message, "linus replied to your comment")
+
+
+class CommentReplyLikeTests(TestCase):
+    def test_liking_a_reply_works(self):
+        author = make_user("ada")
+        commenter = make_user("grace")
+        replier = make_user("linus")
+        liker = make_user("marie")
+        post = make_post(author)
+        parent = make_comment(post, commenter, body="Parent")
+        reply = Comment.objects.create(post=post, author=replier, body="Reply", parent=parent)
+
+        self.client.force_login(liker)
+        response = self.client.post(reverse("feed:comment_like_toggle", args=[reply.pk]))
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(CommentLike.objects.filter(comment=reply, user=liker).exists())
+
+        detail = self.client.get(reverse("feed:detail", args=[post.pk]))
+        self.assertContains(detail, "Reply")
+        self.assertContains(detail, "1 like")
