@@ -3,7 +3,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.response import TemplateResponse
@@ -18,12 +18,28 @@ from .forms import CommentForm, PostForm
 from .models import Comment, CommentLike, Like, Post
 
 
-def _annotated_posts():
+def _annotated_posts(*, include_hidden=False):
     """Posts with author data and distinct like/comment counts (no N+1)."""
-    return Post.objects.select_related("author").annotate(
+    qs = Post.objects.select_related("author").annotate(
         like_count=Count("likes", distinct=True),
-        comment_count=Count("comments", distinct=True),
+        comment_count=Count("comments", filter=Q(is_hidden=False), distinct=True),
     )
+    if not include_hidden:
+        qs = qs.filter(is_hidden=False)
+    return qs
+
+
+def _annotated_posts_for_detail(user):
+    """Posts visible on detail pages (hidden posts only for author/staff)."""
+    qs = Post.objects.select_related("author").annotate(
+        like_count=Count("likes", distinct=True),
+        comment_count=Count("comments", filter=Q(is_hidden=False), distinct=True),
+    )
+    if user.is_authenticated and (user.is_staff or user.is_superuser):
+        return qs
+    if user.is_authenticated:
+        return qs.filter(Q(is_hidden=False) | Q(author=user))
+    return qs.filter(is_hidden=False)
 
 
 def _post_detail_context(request, post, comment_form=None):
@@ -38,16 +54,24 @@ def _post_detail_context(request, post, comment_form=None):
                 "comment_id", flat=True
             )
         )
-    comments = list(
-        post.comments.select_related("author").annotate(
-            like_count=Count("likes", distinct=True)
-        )
+
+    comments_qs = post.comments.select_related("author").annotate(
+        like_count=Count("likes", distinct=True)
     )
+    user = request.user
+    if user.is_authenticated and (user.is_staff or user.is_superuser or post.author_id == user.pk):
+        # Staff/post author can see hidden comments as placeholders.
+        pass
+    elif user.is_authenticated:
+        comments_qs = comments_qs.filter(Q(is_hidden=False) | Q(author=user))
+    else:
+        comments_qs = comments_qs.filter(is_hidden=False)
+
     return {
         "post": post,
         "liked_post_ids": liked_post_ids,
         "liked_comment_ids": liked_comment_ids,
-        "comments": comments,
+        "comments": list(comments_qs),
         "comment_form": comment_form if comment_form is not None else CommentForm(),
     }
 
@@ -120,7 +144,7 @@ class PostDetailView(DetailView):
     context_object_name = "post"
 
     def get_queryset(self):
-        return _annotated_posts().order_by("-created_at")
+        return _annotated_posts_for_detail(self.request.user).order_by("-created_at")
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -134,7 +158,9 @@ class CommentCreateView(LoginRequiredMixin, View):
     http_method_names = ["post"]
 
     def post(self, request, post_pk):
-        post = get_object_or_404(_annotated_posts(), pk=post_pk)
+        post = get_object_or_404(_annotated_posts_for_detail(request.user), pk=post_pk)
+        if post.is_hidden and not (request.user.is_staff or request.user.is_superuser or post.author_id == request.user.pk):
+            raise PermissionDenied
         form = CommentForm(request.POST)
         if form.is_valid():
             comment = form.save(commit=False)
@@ -298,6 +324,8 @@ class LikeToggleView(LoginRequiredMixin, View):
 
     def post(self, request, pk):
         post = get_object_or_404(Post, pk=pk)
+        if post.is_hidden and not (request.user.is_staff or request.user.is_superuser or post.author_id == request.user.pk):
+            raise Http404
         existing = Like.objects.filter(post=post, user=request.user).first()
         if existing is None:
             created_like = False

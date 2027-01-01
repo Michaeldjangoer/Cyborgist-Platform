@@ -25,9 +25,9 @@ def _post_results(query):
         Post.objects.select_related("author")
         .annotate(
             like_count=Count("likes", distinct=True),
-            comment_count=Count("comments", distinct=True),
+            comment_count=Count("comments", filter=Q(is_hidden=False), distinct=True),
         )
-        .filter(Q(body__icontains=query))
+        .filter(is_hidden=False, body__icontains=query)
         .order_by("-created_at")
     )
 
@@ -36,7 +36,7 @@ def _course_results(query):
     return (
         Course.objects.select_related("created_by")
         .filter(Q(title__icontains=query) | Q(description__icontains=query))
-        .filter(is_published=True)
+        .filter(is_published=True, is_hidden=False)
         .order_by("-created_at")
     )
 

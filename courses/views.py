@@ -46,7 +46,7 @@ class CourseListView(ListView):
 
     def get_queryset(self):
         return (
-            Course.objects.filter(is_published=True)
+            Course.objects.filter(is_published=True, is_hidden=False)
             .select_related("created_by")
             .order_by("-created_at")
         )
@@ -105,19 +105,37 @@ class CourseDetailView(DetailView):
     context_object_name = "course"
 
     def get_queryset(self):
-        queryset = Course.objects.select_related("created_by").prefetch_related(
-            Prefetch("lessons", queryset=Lesson.objects.order_by("order", "id"))
-        )
+        base_lessons = Lesson.objects.order_by("order", "id")
         user = self.request.user
-        if user.is_authenticated and user.is_superuser:
+        if user.is_authenticated and (user.is_staff or user.is_superuser):
+            visible_lessons = base_lessons
+        elif user.is_authenticated:
+            # Lesson authoring is course-level; viewers who can see course see visible lessons,
+            # but the lesson owner/staff path is handled in lesson detail. Here keep hidden
+            # lessons out for normal viewers; course author is handled below via template/context.
+            visible_lessons = base_lessons
+        else:
+            visible_lessons = base_lessons.filter(is_hidden=False)
+        queryset = Course.objects.select_related("created_by").prefetch_related(
+            Prefetch("lessons", queryset=visible_lessons)
+        )
+        if user.is_authenticated and (user.is_staff or user.is_superuser):
             return queryset
         if user.is_authenticated:
-            return queryset.filter(Q(is_published=True) | Q(created_by=user))
-        return queryset.filter(is_published=True)
+            # Authors can access their own hidden course via direct URL.
+            return queryset.filter(
+                Q(is_published=True, is_hidden=False) | Q(created_by=user)
+            )
+        return queryset.filter(is_published=True, is_hidden=False)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["can_manage"] = can_manage_course(self.request.user, self.object)
+        user = self.request.user
+        context["can_manage"] = can_manage_course(user, self.object)
+        lessons = list(self.object.lessons.all())
+        if not (user.is_authenticated and (user.is_staff or user.is_superuser or self.object.created_by_id == user.pk)):
+            lessons = [lesson for lesson in lessons if not lesson.is_hidden]
+        context["visible_lessons"] = lessons
         return context
 
 
@@ -312,13 +330,19 @@ class LessonDetailView(DetailView):
             "course", "course__created_by"
         ).filter(course__slug=self.kwargs["slug"])
         user = self.request.user
-        if user.is_authenticated and user.is_superuser:
+        if user.is_authenticated and (user.is_staff or user.is_superuser):
             return queryset
         if user.is_authenticated:
+            # Author/staff can access hidden lesson/course via direct URL.
             return queryset.filter(
-                Q(course__is_published=True) | Q(course__created_by=user)
+                Q(course__is_published=True, course__is_hidden=False, is_hidden=False)
+                | Q(course__created_by=user)
             )
-        return queryset.filter(course__is_published=True)
+        return queryset.filter(
+            course__is_published=True,
+            course__is_hidden=False,
+            is_hidden=False,
+        )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

@@ -37,6 +37,9 @@
         {% if user.is_instructor or user.is_superuser %}
         <a class="nav-link{% if view == 'courses:dashboard' or view == 'courses:become_instructor' %} is-active{% endif %}" href="{% url 'courses:dashboard' %}"{% if view == 'courses:dashboard' or view == 'courses:become_instructor' %} aria-current="page"{% endif %}>Dashboard</a>
         {% endif %}
+        {% if user.is_staff or user.is_superuser %}
+        <a class="nav-link{% if view == 'moderation:queue' or view == 'moderation:report' or view == 'moderation:delete' %} is-active{% endif %}" href="{% url 'moderation:queue' %}"{% if view == 'moderation:queue' or view == 'moderation:report' or view == 'moderation:delete' %} aria-current="page"{% endif %}>Moderation</a>
+        {% endif %}
         <a class="nav-link{% if view == 'accounts:profile' or view == 'accounts:profile_edit' %} is-active{% endif %}" href="{% url 'accounts:profile' %}"{% if view == 'accounts:profile' or view == 'accounts:profile_edit' %} aria-current="page"{% endif %}>Profile</a>
         <a class="nav-link nav-notifications{% if view == 'notifications:list' %} is-active{% endif %}" href="{% url 'notifications:list' %}"{% if view == 'notifications:list' %} aria-current="page"{% endif %}>Notifications{% if unread_notifications_count %} ({{ unread_notifications_count }}){% endif %}</a>
         <form class="nav-logout" method="post" action="{% url 'accounts:logout' %}">
