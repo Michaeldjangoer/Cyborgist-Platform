@@ -1,6 +1,6 @@
 # Cyborgist - Initial Phased Roadmap
 
-*(Expandable - Last updated: December 2026 - C0-C11 and C12a complete; C5 public Render deployment deferred)*
+*(Expandable - Last updated: January 2027 - C0-C11, C12a, and C12d complete; C5 public Render deployment deferred)*
 
 **Temporary name:** Cyborgist
 
@@ -68,7 +68,7 @@ All later initial phases are complete. C6-C11 added features without changing th
 | Phase | Title | Main Goal | Visible Result | Status |
 |-------|-------|-----------|----------------|--------|
 | **C12a** | Password Reset | Email-based password reset flow using Django built-in auth views | Users can recover forgotten passwords | Complete |
-| **C12d** | Comment Likes | Like/unlike comments, consistent with post likes | Comments get lightweight reactions | Planned |
+| **C12d** | Comment Likes | Like/unlike comments, consistent with post likes | Comments get lightweight reactions | Complete |
 | **C12b** | Moderation System | User reporting + staff review queue + content hiding | Public content can be moderated | Planned |
 | **C12c** | Comment Threading | Nested replies to comments (2 levels max) | Discussions become readable | Planned |
 | **C12e** | Notification Preferences | Per-user toggles for follow/like/comment notifications | Users control notification noise | Planned |
@@ -105,17 +105,17 @@ All later initial phases are complete. C6-C11 added features without changing th
 - **Risk:** Low (Django's built-in auth views do 90% of the work)
 - **Known Limitations after:** No rate limiting on reset attempts; no email verification on signup (separate concern)
 
-**C12d — Comment Likes**
+**C12d — Comment Likes (Complete)**
 - **Goal:** Lightweight reactions on comments, consistent with post likes.
-- **Scope:**
-  - `CommentLike` model in `feed` app: `comment` FK, `user` FK, `created_at`, unique constraint (one like per user per comment)
-  - Like button on each comment in post detail template
-  - Like count annotation (avoid N+1)
-  - POST-only toggle (like/unlike) — same pattern as post likes
-  - No new URL namespace — under `/feed/comments/<id>/like/` or similar
-- **Tests:** ~15–20 — model constraint, toggle behavior, count accuracy, N+1 check
+- **Scope (implemented):**
+  - `CommentLike` model in `feed`: `comment` FK (`related_name="likes"`), `user` FK (`related_name="comment_likes"`), `created_at`, unique constraint (one like per user per comment)
+  - Like/unlike button on each comment in post detail (signed-in users), like count visible to all
+  - Like count annotation and liked-comment ID preload on post detail (no N+1); feed card comment counts unchanged
+  - POST-only toggle at `/feed/comments/<comment_pk>/like/` (`feed:comment_like_toggle`), race-safe via `transaction.atomic()` + `IntegrityError`, redirect to `#comment-<id>`
+  - No Django messages and no notifications for comment likes (intentional lightweight choice)
+- **Tests:** 23 added (574 total) - model constraint/str, toggle/auth/404/405/race, template/context, N+1/query shape, no notification, integration
 - **Risk:** Low (same pattern as C2 post likes)
-- **Known Limitations after:** No like notifications for comments (future polish)
+- **Known Limitations after:** No like notifications for comments (future polish); no comment-like aggregate on feed cards
 
 **C12b — Moderation System**
 - **Goal:** Users can report content; staff can review and hide/delete.
@@ -181,7 +181,7 @@ All later initial phases are complete. C6-C11 added features without changing th
 ### Recommended Order
 
 1. **C12a (Password Reset)** — Complete; biggest real-world gap; low risk; fixes Known Limitation
-2. **C12d (Comment Likes)** — small, consistent with existing pattern; quick win
+2. **C12d (Comment Likes)** — Complete (small, consistent with post-like pattern)
 3. **C12b (Moderation System)** — essential for public use; larger scope
 4. **C12c (Comment Threading)** — improves discussions; medium scope
 5. **C12e (Notification Preferences)** — reduces notification noise; small
