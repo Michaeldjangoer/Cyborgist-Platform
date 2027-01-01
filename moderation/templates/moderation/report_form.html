@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+
+{% block title %}Report content - Cyborgist{% endblock %}
+{% block meta_description %}Report content for moderator review on Cyborgist.{% endblock %}
+
+{% block content %}
+<section class="page-hero">
+  <div class="container narrow">
+    <p class="eyebrow">Moderation</p>
+    <h1 class="page-title">Report content</h1>
+    <p class="page-lead">Help keep Cyborgist safe and focused. Reports are reviewed by staff.</p>
+  </div>
+</section>
+
+<section class="section section-tight">
+  <div class="container narrow">
+    <div class="form-card">
+      <p class="muted"><strong>Reporting:</strong> {{ content_type|capfirst }} #{{ content_id }}</p>
+      {% if target_preview %}
+      <div class="notice" aria-label="Reported content preview">
+        <p class="muted" style="margin:0;">{{ target_preview }}</p>
+      </div>
+      {% endif %}
+
+      {% if already_reported %}
+      <div class="notice" role="status">
+        <p style="margin:0;">You've already reported this. A moderator will review it.</p>
+      </div>
+      {% else %}
+      <form method="post">
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+        <div class="form-errors" role="alert">
+          {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+        </div>
+        {% endif %}
+
+        <div class="form-field">
+          <label for="{{ form.reason.id_for_label }}">{{ form.reason.label }}</label>
+          {{ form.reason }}
+          {% if form.reason.help_text %}<div class="helptext" id="{{ form.reason.auto_id }}_helptext">{{ form.reason.help_text }}</div>{% endif %}
+          {% for error in form.reason.errors %}<p class="form-error"{% if forloop.first %} id="{{ form.reason.auto_id }}_error"{% endif %}>{{ error }}</p>{% endfor %}
+        </div>
+
+        <div class="form-actions">
+          <button class="button button-primary" type="submit">Submit report</button>
+          {% if target_url %}<a class="button button-secondary" href="{{ target_url }}">Cancel</a>{% endif %}
+        </div>
+      </form>
+      {% endif %}
+
+      {% if target_url and already_reported %}
+      <div class="form-actions">
+        <a class="button button-secondary" href="{{ target_url }}">Back to content</a>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -15,6 +15,7 @@ urlpatterns = [
     path("social/", include("social.urls")),
     path("notifications/", include("notifications.urls")),
     path("search/", include("search.urls")),
+    path("moderation/", include("moderation.urls")),
     path("", include("core.urls")),
 ]
 

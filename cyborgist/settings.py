@@ -88,6 +88,7 @@ INSTALLED_APPS = [
     "social",
     "notifications",
     "search",
+    "moderation",
 ]
 
 MIDDLEWARE = [
