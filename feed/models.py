@@ -23,6 +23,7 @@ class Post(models.Model):
         blank=True,
         null=True,
     )
+    is_hidden = models.BooleanField(default=False, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -78,6 +79,7 @@ class Comment(models.Model):
         related_name="comments",
     )
     body = models.TextField()
+    is_hidden = models.BooleanField(default=False, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
 

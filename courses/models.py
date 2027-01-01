@@ -28,6 +28,7 @@ class Course(models.Model):
         related_name="courses_created",
     )
     is_published = models.BooleanField(default=False)
+    is_hidden = models.BooleanField(default=False, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -75,6 +76,7 @@ class Lesson(models.Model):
     body = models.TextField()
     order = models.PositiveIntegerField(default=0, db_index=True)
     video_url = models.URLField(blank=True)
+    is_hidden = models.BooleanField(default=False, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
