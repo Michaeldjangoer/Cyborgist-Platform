@@ -23,12 +23,48 @@
     {% endif %}
 
     <section class="comments-section" id="comments" aria-labelledby="comments-heading">
-      <h2 class="comments-title" id="comments-heading">Comments ({{ comments|length }})</h2>
+      <h2 class="comments-title" id="comments-heading">Comments ({{ comment_count_total }})</h2>
 
       {% if comments %}
       <div class="comment-list">
         {% for comment in comments %}
-        {% include "feed/_comment.html" %}
+        <div class="comment-thread">
+          {% include "feed/_comment.html" with comment=comment post=post %}
+
+          {% if comment.visible_replies %}
+          <div class="comment-replies">
+            {% for reply in comment.visible_replies %}
+            {% include "feed/_comment.html" with comment=reply post=post %}
+            {% endfor %}
+          </div>
+          {% endif %}
+
+          <div class="comment-reply-compose">
+            {% if user.is_authenticated %}
+            <form class="comment-form comment-reply-form" method="post" action="{% url 'feed:comment_reply_create' post.pk comment.pk %}">
+              {% csrf_token %}
+              {% if reply_parent_pk == comment.pk and reply_form and reply_form.non_field_errors %}
+              <div class="form-errors" role="alert">
+                {% for error in reply_form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+              </div>
+              {% endif %}
+              <div class="form-field">
+                <label for="id_reply_body_{{ comment.pk }}">Reply to {{ comment.author.username }}</label>
+                <textarea name="body" id="id_reply_body_{{ comment.pk }}" rows="3" maxlength="1000" placeholder="Write a reply." required{% if reply_parent_pk == comment.pk and reply_form and reply_form.body.errors %} aria-invalid="true" aria-describedby="id_reply_body_{{ comment.pk }}_error"{% endif %}>{% if reply_parent_pk == comment.pk and reply_form %}{{ reply_form.body.value|default_if_none:'' }}{% endif %}</textarea>
+                <div class="helptext" id="id_reply_body_{{ comment.pk }}_helptext">Up to 1000 characters. No adult, sexual, or nude content.</div>
+                {% if reply_parent_pk == comment.pk and reply_form %}
+                {% for error in reply_form.body.errors %}<p class="form-error"{% if forloop.first %} id="id_reply_body_{{ comment.pk }}_error"{% endif %}>{{ error }}</p>{% endfor %}
+                {% endif %}
+              </div>
+              <div>
+                <button class="button button-secondary button-small" type="submit">Reply</button>
+              </div>
+            </form>
+            {% else %}
+            <p class="comment-login-hint"><a href="{% url 'accounts:login' %}?next={{ request.path }}">Log in to reply.</a></p>
+            {% endif %}
+          </div>
+        </div>
         {% endfor %}
       </div>
       {% else %}
