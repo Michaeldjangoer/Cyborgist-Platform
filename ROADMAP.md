@@ -70,7 +70,7 @@ All later initial phases are complete. C6-C11 added features without changing th
 | **C12a** | Password Reset | Email-based password reset flow using Django built-in auth views | Users can recover forgotten passwords | Complete |
 | **C12d** | Comment Likes | Like/unlike comments, consistent with post likes | Comments get lightweight reactions | Complete |
 | **C12b** | Moderation System | User reporting + staff review queue + content hiding | Public content can be moderated | Complete |
-| **C12c** | Comment Threading | Nested replies to comments (2 levels max) | Discussions become readable | Planned |
+| **C12c** | Comment Threading | Nested replies to comments (2 levels max) | Discussions become readable | Complete |
 | **C12e** | Notification Preferences | Per-user toggles for follow/like/comment notifications | Users control notification noise | Planned |
 | **C12f** | Cloud Media Storage | Move uploaded images from local filesystem to cloud storage | Images survive redeploys | Planned |
 | **C12g** | Search Ranking + Highlighting | Relevance scoring + match highlighting in search results | Search results become more useful | Planned |
@@ -132,17 +132,18 @@ All later initial phases are complete. C6-C11 added features without changing th
 - **Risk:** Medium (touched feed/courses/search visibility filters and templates)
 - **Known Limitations after:** No auto-moderation, no user suspension/bans, no appeal process, no moderator notifications
 
-**C12c — Comment Threading**
-- **Goal:** Nested replies to comments (2 levels max — top-level comment + replies).
-- **Scope:**
-  - Add `parent = ForeignKey("self", null=True, blank=True, on_delete=CASCADE, related_name="replies")` to `Comment` (one migration)
-  - Reply button on each comment → inline reply form
-  - Templates render nested (top-level comments + indented replies)
-  - Comment count includes replies
-  - Deleting a parent comment: option A = cascade delete replies; option B = keep with "[deleted]" placeholder (decision at implementation time — recommend A for simplicity)
-- **Tests:** ~30 — parent-child relationship, reply rendering, cascade behavior, notification target URL with reply anchor, N+1 check
-- **Risk:** Medium (template recursion, delete edge cases, notification URLs)
-- **Known Limitations after:** Max 2 levels (no infinite nesting — platform convention)
+**C12c — Comment Threading (Complete)**
+- **Goal:** Nested replies to comments (2 levels max - top-level comment + replies).
+- **Scope (implemented):**
+  - Added `parent` self-FK to `Comment` (`feed/migrations/0005_comment_parent.py`)
+  - New POST-only endpoint `/feed/<post_pk>/comments/<parent_pk>/reply/` with login/404/hidden-parent/reply-to-reply validation
+  - Threaded post-detail rendering: top-level comments oldest-first, replies indented oldest-first; comment count includes replies
+  - Inline always-visible reply form under top-level comments for logged-in users; "Log in to reply" for anonymous users
+  - Reply notifications: parent comment author notified (`comment` verb, "replied to your comment"), self-reply skipped
+  - Deleting a top-level comment cascades to replies
+- **Tests:** 28 added (640 total) - model/cascade, reply creation/validation, templates, counts, deletes, query stability, notifications, reply likes
+- **Risk:** Medium (template/context/query changes)
+- **Known Limitations after:** Max 2 levels; no reply pagination/load-more; no edit history
 
 **C12e — Notification Preferences**
 - **Goal:** Users control which notification types they receive.
@@ -184,7 +185,7 @@ All later initial phases are complete. C6-C11 added features without changing th
 1. **C12a (Password Reset)** — Complete; biggest real-world gap; low risk; fixes Known Limitation
 2. **C12d (Comment Likes)** — Complete (small, consistent with post-like pattern)
 3. **C12b (Moderation System)** — Complete (reporting + staff queue + hidden-content enforcement)
-4. **C12c (Comment Threading)** — improves discussions; medium scope
+4. **C12c (Comment Threading)** — Complete (2-level replies, notifications, cascade delete)
 5. **C12e (Notification Preferences)** — reduces notification noise; small
 6. **C12g (Search Ranking + Highlighting)** — UX improvement; low priority
 7. **C12f (Cloud Media Storage)** — defer until deploy decision
