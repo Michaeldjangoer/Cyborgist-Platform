@@ -24,6 +24,11 @@ urlpatterns = [
         name="comment_delete",
     ),
     path(
+        "<int:post_pk>/comments/<int:parent_pk>/reply/",
+        views.CommentReplyCreateView.as_view(),
+        name="comment_reply_create",
+    ),
+    path(
         "comments/<int:comment_pk>/like/",
         views.CommentLikeToggleView.as_view(),
         name="comment_like_toggle",

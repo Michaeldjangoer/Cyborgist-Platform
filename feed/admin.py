@@ -23,10 +23,10 @@ class LikeAdmin(admin.ModelAdmin):
 
 @admin.register(Comment)
 class CommentAdmin(admin.ModelAdmin):
-    list_display = ("author", "post", "created_at")
-    list_filter = ("created_at",)
+    list_display = ("author", "post", "parent", "created_at")
+    list_filter = ("created_at", "is_hidden")
     search_fields = ("body", "author__username")
-    list_select_related = ("author", "post")
+    list_select_related = ("author", "post", "parent")
     readonly_fields = ("created_at", "updated_at")
 
 

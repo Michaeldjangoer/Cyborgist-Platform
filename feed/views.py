@@ -3,8 +3,8 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Q
-from django.http import HttpResponseRedirect
+from django.db.models import Count, Prefetch, Q
+from django.http import Http404, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.response import TemplateResponse
 from django.urls import reverse
@@ -42,8 +42,23 @@ def _annotated_posts_for_detail(user):
     return qs.filter(is_hidden=False)
 
 
-def _post_detail_context(request, post, comment_form=None):
-    """Context shared by the post detail page and invalid comment posts."""
+def _visible_comments_qs(user, post, *, parent=None):
+    """Comments visible to the viewer, annotated for rendering."""
+    qs = (
+        Comment.objects.filter(post=post, parent=parent)
+        .select_related("author")
+        .annotate(like_count=Count("likes", distinct=True))
+        .order_by("created_at", "id")
+    )
+    if user.is_authenticated and (user.is_staff or user.is_superuser or post.author_id == user.pk):
+        return qs
+    if user.is_authenticated:
+        return qs.filter(Q(is_hidden=False) | Q(author=user))
+    return qs.filter(is_hidden=False)
+
+
+def _post_detail_context(request, post, comment_form=None, *, reply_form=None, reply_parent_pk=None):
+    """Context shared by the post detail page and invalid comment/reply posts."""
     liked_post_ids = set()
     liked_comment_ids = set()
     if request.user.is_authenticated:
@@ -55,24 +70,41 @@ def _post_detail_context(request, post, comment_form=None):
             )
         )
 
-    comments_qs = post.comments.select_related("author").annotate(
-        like_count=Count("likes", distinct=True)
+    top_level = list(_visible_comments_qs(request.user, post, parent=None))
+    parent_ids = [comment.pk for comment in top_level]
+
+    replies_qs = (
+        Comment.objects.filter(post=post, parent_id__in=parent_ids)
+        .select_related("author")
+        .annotate(like_count=Count("likes", distinct=True))
+        .order_by("created_at", "id")
     )
     user = request.user
     if user.is_authenticated and (user.is_staff or user.is_superuser or post.author_id == user.pk):
-        # Staff/post author can see hidden comments as placeholders.
         pass
     elif user.is_authenticated:
-        comments_qs = comments_qs.filter(Q(is_hidden=False) | Q(author=user))
+        replies_qs = replies_qs.filter(Q(is_hidden=False) | Q(author=user))
     else:
-        comments_qs = comments_qs.filter(is_hidden=False)
+        replies_qs = replies_qs.filter(is_hidden=False)
+
+    replies_by_parent = {}
+    for reply in replies_qs:
+        replies_by_parent.setdefault(reply.parent_id, []).append(reply)
+    for comment in top_level:
+        comment.visible_replies = replies_by_parent.get(comment.pk, [])
+
+    total_comment_count = len(top_level) + sum(len(c.visible_replies) for c in top_level)
 
     return {
         "post": post,
         "liked_post_ids": liked_post_ids,
         "liked_comment_ids": liked_comment_ids,
-        "comments": list(comments_qs),
+        "comments": top_level,
+        "comment_count_total": total_comment_count,
         "comment_form": comment_form if comment_form is not None else CommentForm(),
+        "reply_form": reply_form,  # bound form when a specific reply has errors
+        "reply_parent_pk": reply_parent_pk,
+        "default_reply_form": CommentForm(),
     }
 
 
@@ -153,7 +185,7 @@ class PostDetailView(DetailView):
 
 
 class CommentCreateView(LoginRequiredMixin, View):
-    """Create a comment on a post (POST only)."""
+    """Create a top-level comment on a post (POST only)."""
 
     http_method_names = ["post"]
 
@@ -166,6 +198,7 @@ class CommentCreateView(LoginRequiredMixin, View):
             comment = form.save(commit=False)
             comment.post = post
             comment.author = request.user
+            comment.parent = None
             comment.save()
             from notifications.services import notify
 
@@ -182,6 +215,56 @@ class CommentCreateView(LoginRequiredMixin, View):
                 + f"#comment-{comment.pk}"
             )
         context = _post_detail_context(request, post, comment_form=form)
+        return TemplateResponse(request, "feed/feed_detail.html", context)
+
+
+class CommentReplyCreateView(LoginRequiredMixin, View):
+    """Create a reply to a top-level comment (POST only, 2 levels max)."""
+
+    http_method_names = ["post"]
+
+    def post(self, request, post_pk, parent_pk):
+        post = get_object_or_404(_annotated_posts_for_detail(request.user), pk=post_pk)
+        if post.is_hidden and not (request.user.is_staff or request.user.is_superuser or post.author_id == request.user.pk):
+            raise PermissionDenied
+
+        parent = get_object_or_404(Comment.objects.select_related("author"), pk=parent_pk, post=post)
+        if parent.is_hidden:
+            raise Http404
+        if parent.parent_id is not None:
+            messages.error(request, "You can't reply to a reply.")
+            return redirect(
+                reverse("feed:detail", kwargs={"pk": post.pk}) + f"#comment-{parent.pk}"
+            )
+
+        form = CommentForm(request.POST)
+        if form.is_valid():
+            reply = form.save(commit=False)
+            reply.post = post
+            reply.author = request.user
+            reply.parent = parent
+            reply.save()
+            from notifications.services import notify
+
+            notify(
+                recipient=parent.author,
+                actor=request.user,
+                verb="comment",
+                target_url=f"/feed/{post.pk}/#comment-{reply.pk}",
+                message=f"{request.user.username} replied to your comment",
+            )
+            messages.success(request, "Reply posted.")
+            return redirect(
+                reverse("feed:detail", kwargs={"pk": post.pk}) + f"#comment-{reply.pk}"
+            )
+
+        context = _post_detail_context(
+            request,
+            post,
+            comment_form=CommentForm(),
+            reply_form=form,
+            reply_parent_pk=parent.pk,
+        )
         return TemplateResponse(request, "feed/feed_detail.html", context)
 
 
